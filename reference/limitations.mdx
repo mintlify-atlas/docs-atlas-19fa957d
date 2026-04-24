@@ -1,0 +1,85 @@
+---
+title: "Known limitations and trade-offs"
+description: "Apps Script relay limitations: fixed User-Agent, video quota, no WebSocket, no Brotli, and HSTS-pinned sites — with workarounds where available."
+---
+
+These limitations are inherent to the Google Apps Script relay architecture — the same constraints apply to the original Python implementation. They are not bugs in mhrv-rs. Understanding them helps you decide when to use the relay vs. the direct SNI-rewrite tunnel vs. an upstream SOCKS5/VPN.
+
+<AccordionGroup>
+
+<Accordion title="Fixed User-Agent (Google-Apps-Script)">
+**Cause:** `UrlFetchApp.fetch()` does not allow overriding the User-Agent header. Every request relayed through Apps Script carries `User-Agent: Google-Apps-Script` regardless of what the browser sent.
+
+**Effect:** Sites that detect bots — including Google Search itself and some CAPTCHA flows — may serve degraded or no-JS fallback pages in response to relayed requests.
+
+**Workaround:** Add the affected domain to the `hosts` map in `config.json` so traffic for that domain routes through the direct SNI-rewrite tunnel, which forwards your browser's real User-Agent. `google.com`, `youtube.com`, and `fonts.googleapis.com` are already in the default list.
+</Accordion>
+
+<Accordion title="Video playback is slow and quota-limited">
+Each Google Apps Script consumer account has approximately 20,000 `UrlFetchApp` calls per day, with a 50 MB response body limit per fetch.
+
+YouTube HTML loads fast because it routes through the SNI-rewrite tunnel. However, video chunks from `googlevideo.com` go through Apps Script and consume quota. The result is fine for occasional viewing but slow for sustained 1080p playback.
+
+**Workaround:** Rotate multiple `script_id` values to spread load across several deployments and increase your total daily quota. For sustained video streaming, a conventional VPN is more appropriate.
+</Accordion>
+
+<Accordion title="Brotli compression not supported">
+Apps Script can decompress gzip-encoded responses but not brotli (`br`). mhrv-rs automatically strips `br` from `Accept-Encoding` request headers before forwarding, so responses arrive as gzip or uncompressed — both of which decode correctly.
+
+**Effect:** Slightly larger response sizes compared to brotli. In practice the overhead is minor because gzip is still applied.
+
+**Workaround:** None needed — the stripping is automatic and transparent.
+</Accordion>
+
+<Accordion title="WebSockets don't work through the relay">
+Apps Script operates on a request/response model. It has no mechanism for maintaining a persistent bidirectional connection, so any HTTP Upgrade to WebSocket fails through the relay path. This affects ChatGPT streaming, Discord voice, and any other app that requires a WebSocket connection.
+
+**Workaround:** Chain mhrv-rs with a local xray, v2ray, or sing-box instance via the `upstream_socks5` config field. WebSocket-requiring apps can then route their TCP connections through xray to a VPS instead. See the xray chaining guide for setup details.
+</Accordion>
+
+<Accordion title="HSTS-preloaded / hard-pinned sites">
+A handful of websites use HSTS preloading or certificate pinning and will reject the mhrv-rs MITM certificate even when the local CA is trusted. Most sites work fine once the CA is installed.
+
+**Workaround:** None in general. If a specific site uses pinning, it cannot be proxied through a MITM layer regardless of which tool you use.
+</Accordion>
+
+<Accordion title="Google/YouTube 2FA and sensitive logins">
+Relayed requests originate from Google's Apps Script infrastructure IPs, not from your own IP address. Google may therefore flag a login attempt as coming from an "unrecognized device" and prompt for additional verification.
+
+**Workaround:** Log in once via the SNI-rewrite tunnel path (set the proxy in your browser and navigate directly to `google.com`, which is in the rewrite list). This sets the device cookies that Google uses to recognize your browser, and subsequent logins from Apps Script IPs are less likely to trigger warnings.
+</Accordion>
+
+<Accordion title="Android: most non-browser apps don't trust user CAs">
+Android 7 and later requires apps to explicitly opt in to trusting user-installed Certificate Authorities via `networkSecurityConfig`. Chrome and Firefox include this opt-in; most third-party apps (Telegram, WhatsApp, Instagram, banking apps, Netflix, games) do not.
+
+**Effect:** HTTPS traffic from apps that do not trust user CAs cannot be proxied through the MITM relay path.
+
+**Workaround options:**
+- Use `google_only` mode — no MITM CA is required; only Google services are proxied, but those work without a CA.
+- Use PROXY_ONLY mode and configure the app's built-in proxy setting to `127.0.0.1:8086` (SOCKS5) if the app has one.
+- Set `upstream_socks5` to a VPS-backed SOCKS5 proxy via xray/v2ray for apps that support it.
+</Accordion>
+
+<Accordion title="Cloudflare Turnstile loops (Android/browser)">
+Cloudflare's `cf_clearance` cookie is bound to the tuple of (client IP, User-Agent, JA3 fingerprint). Because the Apps Script relay fetches pages from a different IP on every request, the tuple changes per-request and Turnstile challenges repeat.
+
+Sites that only gate the first page load function correctly. Sites that issue a Turnstile challenge on every single request will loop indefinitely.
+
+**Workaround:** None within this architecture. Routing the affected domain through the SNI-rewrite tunnel (via the `hosts` map) restores a stable client IP and User-Agent, but only works for Google-edge-routable domains.
+</Accordion>
+
+</AccordionGroup>
+
+## Intentionally not implemented
+
+<Info>
+The following features were considered and deliberately excluded. Understanding the rationale helps avoid duplicate effort.
+
+- **HTTP/2 multiplexing** — The `h2` crate's stream ID and flow control state machine has too many subtle hang cases for this workload. Connection pooling (45-second TTL, up to 20 idle connections) and request coalescing already deliver most of the throughput benefit.
+
+- **Request batching (`q:[...]` mode)** — tokio's async runtime already parallelizes concurrent requests effectively. Batching would add roughly 200 lines of state management for unclear incremental gain over the existing pool.
+
+- **Range-based parallel download** — Edge cases (servers that ignore Range headers, chunked mid-stream transfers, content-encoding interactions) are difficult to handle correctly. YouTube-style video traffic already bypasses Apps Script via the SNI-rewrite tunnel, which is the main use case for range downloads.
+
+- **Other relay modes** (`domain_fronting`, `google_fronting`, `custom_domain`) — Cloudflare disabled generic domain fronting in 2024; Cloud Run requires a paid plan. These modes are not implemented unless specifically requested.
+</Info>

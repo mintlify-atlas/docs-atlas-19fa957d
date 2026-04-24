@@ -1,0 +1,102 @@
+---
+title: "How mhrv-rs bypasses DPI censorship"
+description: "Learn how mhrv-rs uses TLS SNI concealment and a Google Apps Script relay to route your traffic past deep-packet inspection firewalls undetected."
+---
+
+Deep-packet inspection (DPI) is a technique used by ISPs and national firewalls to inspect the destination of your encrypted connections. Even with TLS, the Server Name Indication (SNI) field in the TLS handshake is transmitted in plaintext, which lets a DPI system see which hostname you are connecting to and block the connection before any data is exchanged. mhrv-rs defeats this by connecting to a Google IP address with the SNI set to `www.google.com` — a domain that is almost universally allowed — while routing the actual traffic to `script.google.com` inside the encrypted tunnel, where it reaches a Google Apps Script relay that fetches the real destination on your behalf.
+
+## Traffic flow
+
+```
+Browser / Telegram / xray
+        |
+        | HTTP proxy (8085)  or  SOCKS5 (8086)
+        v
+mhrv-rs (local)
+        |
+        | TLS to Google IP, SNI = www.google.com
+        v                       ^
+   DPI sees www.google.com      |
+        |                       | Host: script.google.com (inside TLS)
+        v                       |
+  Google edge frontend ---------+
+        |
+        v
+  Apps Script relay (your free Google account)
+        |
+        v
+  Real destination
+```
+
+## SNI concealment
+
+When your browser opens an HTTPS connection, the TLS handshake includes an SNI field that names the target host in plaintext. A DPI firewall reads this field to decide whether to allow or block the connection — no decryption is required on its part.
+
+mhrv-rs establishes the outbound TLS connection to a Google frontend IP (default `216.239.38.120`) with `SNI=www.google.com`. From the firewall's perspective, the traffic is an ordinary HTTPS request to Google's search frontend. Inside the encrypted TLS session, mhrv-rs sends an HTTP `Host: script.google.com` header. Because Google's edge infrastructure hosts both `www.google.com` and `script.google.com` on the same IP pool and routes by the HTTP `Host` header inside TLS, the request is internally routed to Apps Script without the firewall ever seeing `script.google.com` in the clear.
+
+To avoid concentrating traffic on one SNI name (which could itself become a fingerprint), mhrv-rs rotates through a pool of Google subdomains — by default `www`, `mail`, `drive`, `docs`, and `calendar` under `google.com` — on each outbound TLS connection. You can view and trim this pool from the UI's **SNI pool…** window or with the `mhrv-rs test-sni` command.
+
+<Note>
+  The private key of the local MITM certificate authority (`ca.key`) is generated on your machine and never transmitted anywhere. No remote party — including Google or the Apps Script relay — has access to it.
+</Note>
+
+## Apps Script relay
+
+When the connection reaches `script.google.com`, it is handled by a Google Apps Script web app you deploy in your own Google account. The script (from `Code.gs` in the original project) acts as a server-side HTTP proxy: it receives the target URL and request headers from mhrv-rs encoded as JSON, calls `UrlFetchApp.fetch()` from inside Google's infrastructure, and returns the response body and headers.
+
+Because the fetch originates from Google's own backend, it reaches the destination from a Google IP, bypassing any block that targets your ISP's IP range. Requests are authenticated using an `auth_key` shared secret that you set both in `Code.gs` and in the mhrv-rs config. The Apps Script relay rejects any request that does not carry a matching key.
+
+<Info>
+  Free Google accounts include a quota of approximately 20,000 `UrlFetchApp` calls per day per deployment. Each response body is limited to 50 MB. For higher throughput, comma-separate multiple Deployment IDs in the config — mhrv-rs round-robins across them and automatically blacklists any that hit quota or return errors.
+</Info>
+
+## Smart routing for Google domains
+
+Routing traffic for Google's own services through the Apps Script relay creates two problems: the relay always sends `User-Agent: Google-Apps-Script` (which Google Search detects as a bot and serves a degraded page), and video chunks from `googlevideo.com` consume quota rapidly.
+
+For a set of Google-owned domains — `google.com`, `youtube.com`, `youtu.be`, `youtube-nocookie.com`, and `fonts.googleapis.com` — mhrv-rs bypasses the Apps Script relay entirely and instead uses the same SNI-rewrite TLS tunnel directly to the Google edge. The request arrives at Google's frontend with your browser's real `User-Agent` and is served from Google's CDN at full speed, without consuming any Apps Script quota.
+
+You can extend this list by adding entries to the `hosts` map in `config.json`.
+
+## MITM and certificate authority
+
+To intercept and relay HTTPS traffic, mhrv-rs must terminate TLS locally on your machine. When a browser sends an HTTPS `CONNECT` request through the HTTP proxy, mhrv-rs:
+
+1. Generates a fresh TLS certificate for the target hostname on the fly, signed by a local root certificate authority (CA).
+2. Presents that certificate to the browser. Because the local CA is trusted by your OS (installed during first run), the browser accepts it without a warning.
+3. Forwards the decrypted request through the Apps Script relay or the SNI-rewrite tunnel, depending on the destination.
+4. Re-encrypts the response and sends it back to the browser.
+
+The root CA key pair (`ca.crt` + `ca.key`) is generated locally in your OS user-data directory (`~/.config/mhrv-rs/` on Linux, `~/Library/Application Support/mhrv-rs/` on macOS, `%APPDATA%\mhrv-rs\` on Windows) the first time mhrv-rs runs. The private key never leaves that directory.
+
+<Note>
+  You can revoke the local CA at any time by removing it from your OS trust store (macOS Keychain, Windows Certificate Manager, or `/etc/ca-certificates` on Linux) and deleting the `ca/` folder from the user-data directory. mhrv-rs will regenerate a fresh CA on the next run.
+</Note>
+
+## Operating modes
+
+mhrv-rs supports two modes, configured via the `mode` field in `config.json`:
+
+**`apps_script`** (default, full relay)
+
+The complete client. mhrv-rs MITMs local TLS, forwards HTTP and HTTPS traffic through the Apps Script relay, and routes Google-owned domains through the direct SNI-rewrite tunnel. Requires a deployed `Code.gs` and a valid `script_id` and `auth_key`.
+
+**`google_only`** (bootstrap mode)
+
+A lightweight bootstrap intended for situations where `script.google.com` is already blocked and you cannot reach it to deploy `Code.gs`. In this mode, only `*.google.com`, `*.youtube.com`, and other Google edge hosts are proxied via the SNI-rewrite tunnel. All other traffic goes direct — there is no Apps Script relay yet. Use this mode to open `script.google.com` in your browser, deploy `Code.gs`, and then switch back to `apps_script` mode.
+
+## Traffic routing
+
+mhrv-rs listens on two local ports simultaneously:
+
+**HTTP proxy (default port 8085)**
+
+Handles `CONNECT` tunnels (HTTPS) and plain HTTP forwarding. HTTPS connections go through the local MITM CA and are then relayed via Apps Script or the SNI-rewrite tunnel. Plain HTTP requests are forwarded directly to the relay.
+
+**SOCKS5 proxy (default port 8086)**
+
+Accepts SOCKS5 connections and dispatches each one based on what the connection is:
+
+- **HTTPS to any host** — goes through the MITM CA and the Apps Script relay (same path as the HTTP proxy).
+- **Google-owned domains** — routed through the direct SNI-rewrite tunnel, bypassing the relay.
+- **Raw TCP (non-HTTP)** — either connects directly or, if `upstream_socks5` is configured, chains through an upstream SOCKS5 proxy (such as a local xray/v2ray instance). This path handles protocols like Telegram MTProto, IMAP, and SSH that the Apps Script relay cannot carry.

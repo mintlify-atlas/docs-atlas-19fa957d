@@ -1,0 +1,73 @@
+---
+title: "Configure mhrv-rs with config.json or the UI"
+description: "Set up config.json with your Apps Script ID, auth key, Google IP, and proxy ports. Use the desktop UI form or edit the file directly."
+---
+
+mhrv-rs reads `config.json` from the OS user-data directory, or falls back to `./config.json` in the current directory for backward compatibility. The desktop UI writes `config.json` via the **Save** button; you can also hand-edit it with any text editor.
+
+## Using the desktop UI
+
+Open `mhrv-rs-ui` (or `mhrv-rs.app` on macOS) and fill in the config form:
+
+- **Apps Script ID(s)** — the Deployment ID from the Apps Script setup step. Comma-separate or newline-separate multiple IDs to enable round-robin rotation across deployments for higher quota.
+- **Auth key** — the same secret you set as `AUTH_KEY` in `Code.gs`. Must match exactly.
+- **Google IP** — default `216.239.38.120`. Use the **scan** button to probe Google frontend IPs from your network and pick the fastest one.
+- **Front domain** — keep `www.google.com`.
+- **HTTP port** — default `8085`.
+- **SOCKS5 port** — default `8086`.
+
+Hit **Save**, then **Start**. Use the **Test** button at any time to send one request end-to-end through the relay and verify it is working.
+
+## Config file locations
+
+| Platform | Path |
+|---|---|
+| macOS | `~/Library/Application Support/mhrv-rs/config.json` |
+| Linux | `~/.config/mhrv-rs/config.json` |
+| Windows | `%APPDATA%\mhrv-rs\config.json` |
+| Fallback | `./config.json` in the current directory |
+
+## Minimal config.json
+
+Copy `config.example.json` from the release archive to one of the locations above, then fill in your values:
+
+```json config.json
+{
+  "mode": "apps_script",
+  "google_ip": "216.239.38.120",
+  "front_domain": "www.google.com",
+  "script_id": "YOUR_DEPLOYMENT_ID",
+  "auth_key": "your-strong-secret",
+  "listen_host": "127.0.0.1",
+  "listen_port": 8085,
+  "socks5_port": 8086,
+  "log_level": "info",
+  "verify_ssl": true
+}
+```
+
+`script_id` can also be a JSON array for round-robin across multiple deployments:
+
+```json config.json
+{
+  "script_id": ["DEPLOYMENT_ID_1", "DEPLOYMENT_ID_2"]
+}
+```
+
+## Bootstrap mode (google_only)
+
+When `script.google.com` is blocked and you cannot yet deploy the Apps Script relay, use this minimal config to bootstrap access via the SNI-rewrite tunnel:
+
+```json config.json
+{
+  "mode": "google_only",
+  "google_ip": "216.239.38.120",
+  "front_domain": "www.google.com"
+}
+```
+
+In `google_only` mode, no `script_id` or `auth_key` is required. Only Google-owned domains are proxied — other traffic goes direct. Once you have deployed `Code.gs` and obtained a Deployment ID, switch `mode` back to `apps_script`, add `script_id` and `auth_key`, and restart.
+
+<Tip>
+For the full list of available config fields — including `upstream_socks5`, `parallel_relay`, `sni_hosts`, and scan-ips options — see [/reference/config](/reference/config).
+</Tip>

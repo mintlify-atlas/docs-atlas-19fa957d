@@ -1,0 +1,95 @@
+---
+title: "Configure and test the SNI rotation pool"
+description: "Configure which Google subdomains mhrv-rs rotates through for outbound TLS connections, and test which names work on your network."
+---
+
+mhrv-rs rotates outbound TLS connections across a pool of Google subdomains (www, mail, drive, docs, calendar.google.com) to avoid concentrating fingerprints on one SNI name. Some names may be specifically DPI-blocked on your ISP — for example, `mail.google.com` has been targeted in Iran at various times. The SNI pool editor lets you test and trim the pool to what actually works on your network.
+
+## Why SNI rotation matters
+
+Every outbound TLS connection from mhrv-rs to Google's edge includes an SNI (Server Name Indication) field in the ClientHello — visible in plaintext to any on-path observer, including your ISP's DPI box. If every connection uses `SNI=www.google.com`, a censor can rate-limit or block that single name while leaving the IP address untouched. Rotating across multiple names (`www`, `mail`, `drive`, `docs`, `calendar`) distributes the fingerprint so no single name accumulates enough traffic to be an easy target.
+
+All names in the default pool resolve to the same Google frontend IPs and share the same TLS certificate, so the rotation is transparent to the relay — only the ClientHello SNI field changes.
+
+## Using the UI editor
+
+<Steps>
+  <Step title="Open the SNI pool window">
+    Click the **SNI pool…** button in the desktop UI. A floating window opens listing the current pool entries.
+  </Step>
+  <Step title="Test all entries">
+    Click **Test all**. Each name is probed: DNS resolution followed by a TLS handshake against your configured `google_ip`. The probe is the same check `mhrv-rs test-sni` performs on the command line.
+  </Step>
+  <Step title="Review results">
+    Names that pass show ✓ with their measured latency in milliseconds. Names that fail show ✗ alongside the failure reason (DNS error, handshake RST, timeout, etc.).
+  </Step>
+  <Step title="Trim to working names">
+    Click **Keep ✓ only** to automatically remove every entry that failed. The pool is updated in memory immediately.
+  </Step>
+  <Step title="Add custom names (optional)">
+    Type a hostname into the text field at the bottom of the window and click **+ Add**. The name is tested automatically on add and added to the pool only if it passes.
+  </Step>
+  <Step title="Save">
+    Click **Save config** in the main window to write the updated `sni_hosts` list to `config.json`.
+  </Step>
+</Steps>
+
+## CLI testing
+
+Use `mhrv-rs test-sni` to probe all SNI names in the active pool from the command line:
+
+```bash
+./mhrv-rs test-sni
+```
+
+Output shows a table with one row per name, the measured latency in milliseconds, and a pass/fail status:
+
+```
+SNI                                    LATENCY  STATUS
+------------------------------------  --------  ------
+www.google.com                           42ms  ok
+drive.google.com                         45ms  ok
+docs.google.com                          48ms  ok
+mail.google.com                            -   handshake RST (SNI may be blocked)
+calendar.google.com                      51ms  ok
+
+Working: 4 / 5
+```
+
+To discover additional SNI candidates from the IPs found by `scan-ips`, run:
+
+```bash
+./mhrv-rs scan-sni
+```
+
+`scan-sni` performs reverse-PTR lookups on your Google frontend IPs via `dns.google`, filters for public Google domain names, and then validates each candidate against DPI before printing the ones that pass.
+
+## Manual config
+
+Set `sni_hosts` in `config.json` to pin an explicit list:
+
+```json config.json
+{
+  "sni_hosts": ["www.google.com", "drive.google.com", "docs.google.com"]
+}
+```
+
+Omitting `sni_hosts` (or setting it to `null`) restores the default auto-pool: `{www, mail, drive, docs, calendar}.google.com`.
+
+## Default pool
+
+When `sni_hosts` is not set, mhrv-rs uses the following five names:
+
+- `www.google.com`
+- `mail.google.com`
+- `drive.google.com`
+- `docs.google.com`
+- `calendar.google.com`
+
+<Warning>
+  `mail.google.com` has been historically targeted by Iran's DPI at various times — the SNI is dropped or RST by some ISPs even though the underlying IP is identical to `www.google.com`. If `mhrv-rs test-sni` shows it failing, remove it from the pool. The other four names are generally more stable.
+</Warning>
+
+<Tip>
+  Run `mhrv-rs test-sni` after any ISP change or whenever you notice connectivity issues. Network conditions change — a name that worked last week may be blocked today, and vice versa.
+</Tip>

@@ -1,0 +1,84 @@
+---
+title: "Deploy the Google Apps Script relay"
+description: "Deploy Code.gs to your free Google account to create the HTTP relay mhrv-rs routes traffic through. One-time setup takes about 5 minutes."
+---
+
+This is a one-time setup. The relay is a Google Apps Script you deploy in your own Google account; it fetches URLs on your behalf from inside Google's datacenter. Once deployed, mhrv-rs routes all HTTP and HTTPS traffic through it. You keep full control — no one else has access to your deployment.
+
+<Steps>
+  <Step title="Open Google Apps Script">
+    Go to [script.google.com](https://script.google.com) while signed into your Google account. Click **New project**.
+  </Step>
+  <Step title="Paste Code.gs">
+    Delete the default `myFunction()` code in the editor. Paste the full contents of [`Code.gs`](https://github.com/masterking32/MasterHttpRelayVPN/blob/python_testing/apps_script/Code.gs) from the upstream repo.
+
+    If `script.google.com` is unreachable from your network, a mirrored copy is included in this repo at `assets/apps_script/Code.gs` — it is the same file pulled from upstream.
+  </Step>
+  <Step title="Set your AUTH_KEY">
+    Near the top of the pasted code, find the line:
+
+    ```js
+    const AUTH_KEY = "...";
+    ```
+
+    Replace the placeholder with a strong secret of your own: at least 16 random characters (letters, digits, symbols). This value is shared between the script and your local config — keep it private.
+  </Step>
+  <Step title="Deploy as a web app">
+    Click **Deploy** → **New deployment**. Set the following options:
+
+    - **Type**: Web app
+    - **Execute as**: Me
+    - **Who has access**: Anyone
+
+    Click **Deploy** and authorize the permissions when prompted.
+  </Step>
+  <Step title="Copy the Deployment ID">
+    After deployment, Google shows a URL like:
+
+    ```
+    https://script.google.com/macros/s/<DEPLOYMENT_ID>/exec
+    ```
+
+    Copy the long random string between `/s/` and `/exec` — that is your **Deployment ID**. You will paste it into the **Apps Script ID** field in the mhrv-rs config.
+  </Step>
+</Steps>
+
+<Warning>
+Save your AUTH_KEY somewhere safe. It must match exactly what you put in `config.json` (the `auth_key` field). If they differ, mhrv-rs will receive authentication errors from the relay and all requests will fail.
+</Warning>
+
+## Can't reach script.google.com?
+
+If your ISP blocks Google Apps Script (or all of Google), you need the browser connection to `script.google.com` to succeed _before_ you have a relay to use. mhrv-rs ships a small bootstrap mode for exactly this situation: `google_only`.
+
+In `google_only` mode, only `*.google.com`, `*.youtube.com`, and other Google-edge hosts are tunneled via the SNI-rewrite tunnel. No Apps Script relay is required yet — and no `script_id` or `auth_key` is needed in the config.
+
+1. Copy `config.google-only.example.json` to `config.json` next to the binary (or into the user-data directory).
+2. Run `mhrv-rs serve` and set your browser's HTTP proxy to `127.0.0.1:8085`.
+3. Complete step 1 above in your browser — the connection to `script.google.com` is SNI-fronted through Google's edge, bypassing the DPI block.
+4. Once you have your Deployment ID and AUTH_KEY, switch the mode back to `apps_script` in the UI or by editing `config.json`, then restart.
+
+## Multiple deployments
+
+mhrv-rs supports round-robin across multiple Apps Script deployments. This is useful for higher quota or extra throughput. Set `script_id` to either a comma-separated string or a JSON array of Deployment IDs:
+
+```json config.json
+{
+  "script_id": ["DEPLOYMENT_ID_1", "DEPLOYMENT_ID_2", "DEPLOYMENT_ID_3"]
+}
+```
+
+In the desktop UI, enter one Deployment ID per line (or comma-separate them) in the **Apps Script ID(s)** field. mhrv-rs automatically rotates through all non-blacklisted IDs and temporarily removes any that return quota errors.
+
+## Quota limits
+
+Each Google Apps Script deployment has a daily `UrlFetchApp` call quota and a per-fetch body size limit:
+
+| Account type | Calls per day | Max response size |
+|---|---|---|
+| Consumer (free Gmail) | 20,000 | 50 MB |
+| Google Workspace | 100,000 | 50 MB |
+
+For most text browsing this is sufficient on a single deployment. For heavy use or video, rotate multiple Deployment IDs across separate Google accounts.
+
+Full quota reference: [https://developers.google.com/apps-script/guides/services/quotas](https://developers.google.com/apps-script/guides/services/quotas)

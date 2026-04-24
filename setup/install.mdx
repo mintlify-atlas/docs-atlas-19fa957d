@@ -1,0 +1,64 @@
+---
+title: "Install mhrv-rs on your system"
+description: "Download a prebuilt binary for Linux, macOS, Windows, or Android, or build from source with Cargo. No runtime dependencies required."
+---
+
+Prebuilt binaries are available on the [GitHub releases page](https://github.com/therealaleph/MasterHttpRelayVPN-RUST/releases). Each archive contains two binaries — `mhrv-rs` (CLI) and `mhrv-rs-ui` (desktop UI) — and a platform launcher script. No runtime dependencies are required on macOS or Windows; Linux needs a few common desktop libraries for the UI (detailed below).
+
+## Download prebuilt binaries
+
+Download the archive for your platform, then extract it.
+
+| Platform | Archive |
+|---|---|
+| Linux x86_64 (glibc) | `mhrv-rs-linux-amd64.tar.gz` |
+| Linux aarch64 (glibc) | `mhrv-rs-linux-arm64.tar.gz` |
+| Linux x86_64 (musl/static) | `mhrv-rs-linux-musl-amd64.tar.gz` |
+| macOS Apple Silicon | `mhrv-rs-macos-arm64-app.zip` |
+| macOS Intel | `mhrv-rs-macos-amd64-app.zip` |
+| Windows x86_64 | `mhrv-rs-windows-amd64.zip` |
+| Android (universal APK) | `mhrv-rs-android-universal-v*.apk` |
+
+<Tip>
+Use the `linux-musl-amd64` build on older Ubuntu systems that show a `GLIBC not found` error, or on OpenWRT and Alpine Linux. The musl build is a fully static binary with no libc dependency.
+</Tip>
+
+## What's in a release
+
+| File | Purpose |
+|---|---|
+| `mhrv-rs` / `mhrv-rs.exe` | CLI — headless, servers, automation |
+| `mhrv-rs-ui` / `mhrv-rs-ui.exe` | Desktop UI (egui) — config form, live stats |
+| `run.sh` / `run.command` / `run.bat` | First-run launcher: installs MITM CA, then starts UI |
+| `mhrv-rs.app` (macOS app zip) | Double-click bundle for macOS |
+
+<Note>
+macOS users also get `mhrv-rs.app` inside the `*-app.zip` archive for double-click launch. You still need to run `mhrv-rs --install-cert` or `run.command` at least once to install the MITM CA before the app can intercept HTTPS traffic.
+</Note>
+
+## Build from source
+
+Requires the [Rust toolchain](https://rustup.rs/).
+
+```bash
+# CLI only
+cargo build --release
+
+# CLI + desktop UI
+cargo build --release --features ui
+
+# Output: target/release/mhrv-rs and target/release/mhrv-rs-ui
+```
+
+## Linux UI dependencies
+
+The `mhrv-rs-ui` binary requires a set of common desktop libraries on Linux:
+
+- `libxkbcommon`
+- `libwayland-client`
+- `libxcb`
+- `libgl`
+- `libx11`
+- `libgtk-3`
+
+On most desktop distributions these are already present. On a headless server, install them via your package manager or use the CLI binary (`mhrv-rs`) instead — it has no UI dependencies.

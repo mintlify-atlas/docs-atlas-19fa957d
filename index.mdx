@@ -1,97 +1,82 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "MasterHttpRelayVPN-RUST: Free DPI Bypass Proxy"
+description: "Free DPI bypass proxy using Google Apps Script. No VPN subscription, no runtime deps — a single 2.5 MB binary for Linux, macOS, Windows, and Android."
 ---
 
-## Setting up
+MasterHttpRelayVPN-RUST (`mhrv-rs`) is a free, open-source DPI bypass proxy that tunnels your traffic through a Google Apps Script relay you deploy in your own Google account. Your ISP's deep-packet inspector sees a plain HTTPS connection to `www.google.com` — behind the scenes, Google routes your requests to the real destination. Download a single binary, run it, and browse freely.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Get up and running in under 15 minutes with the desktop UI or CLI
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="How it works" icon="diagram-project" href="/how-it-works">
+    Understand the SNI concealment and Apps Script relay architecture
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="CLI reference" icon="terminal" href="/reference/cli">
+    Every command, subcommand, and flag documented with examples
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Config reference" icon="gear" href="/reference/config">
+    All config.json fields with defaults, types, and usage notes
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## Getting started in 4 steps
 
-Everything you need to create world-class documentation.
+<Steps>
+  <Step title="Deploy the Apps Script relay">
+    Open [script.google.com](https://script.google.com), paste `Code.gs`, set your `AUTH_KEY`, and deploy as a Web App. Copy the Deployment ID. This is a one-time setup — see [Deploy the relay](/setup/apps-script).
+  </Step>
+  <Step title="Download and install">
+    Grab the binary for your platform from the [releases page](https://github.com/therealaleph/MasterHttpRelayVPN-RUST/releases). No Python, no npm, no runtime required. See [Install mhrv-rs](/setup/install).
+  </Step>
+  <Step title="Install the MITM certificate">
+    Run `run.sh` / `run.bat` / `run.command` once (needs sudo/admin) to install the local CA that lets mhrv-rs intercept HTTPS. See [Certificate setup](/setup/certificate).
+  </Step>
+  <Step title="Configure and start">
+    Open the UI, fill in your Script ID, auth key, and Google IP, hit **Save** then **Start**. Or edit `config.json` and run `mhrv-rs serve`. See [Configure mhrv-rs](/setup/configure).
+  </Step>
+</Steps>
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+## Key features
 
-## Need inspiration?
+<CardGroup cols={2}>
+  <Card title="No paid VPN required" icon="circle-dollar-to-slot">
+    Uses your free Google account quota — 20,000 requests/day per deployment, zero cost
+  </Card>
+  <Card title="No runtime dependencies" icon="box">
+    Single ~2.5 MB static binary. No Python, Node, or system libraries needed
+  </Card>
+  <Card title="HTTP + SOCKS5 proxy" icon="network-wired">
+    Dual listeners on ports 8085 (HTTP) and 8086 (SOCKS5) for browsers, Telegram, and more
+  </Card>
+  <Card title="Cross-platform" icon="display">
+    Linux, macOS, Windows, Android 7+, and OpenWRT routers (musl static binary)
+  </Card>
+  <Card title="Desktop UI (egui)" icon="window-restore">
+    Config form, Start/Stop/Test buttons, live traffic stats, and SNI pool editor
+  </Card>
+  <Card title="Smart routing" icon="route">
+    Google-owned domains bypass the relay via direct SNI-rewrite tunnel for full speed
+  </Card>
+</CardGroup>
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<Note>
+  mhrv-rs is a Rust port of [@masterking32's MasterHttpRelayVPN](https://github.com/masterking32/MasterHttpRelayVPN). All credit for the original idea and Python implementation goes to [@masterking32](https://github.com/masterking32).
+</Note>
+
+## Platform guides
+
+<CardGroup cols={2}>
+  <Card title="Windows" icon="windows" href="/platforms/windows">
+    Download, run `run.bat`, and configure via the desktop UI
+  </Card>
+  <Card title="macOS" icon="apple" href="/platforms/macos">
+    Apple Silicon and Intel — `.app` bundle or CLI, `run.command` for CA install
+  </Card>
+  <Card title="Linux" icon="linux" href="/platforms/linux">
+    Desktop and headless setups, glibc and musl (Alpine/OpenWRT) builds
+  </Card>
+  <Card title="Android" icon="mobile" href="/platforms/android">
+    Universal APK with device-wide TUN routing via tun2proxy
+  </Card>
+</CardGroup>

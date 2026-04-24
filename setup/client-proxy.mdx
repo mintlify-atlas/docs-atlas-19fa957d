@@ -1,0 +1,85 @@
+---
+title: "Point your apps at the mhrv-rs proxy"
+description: "Configure Firefox, Chrome, Telegram, and other clients to use mhrv-rs — HTTP proxy on port 8085 or SOCKS5 on port 8086, with verification steps."
+---
+
+Once mhrv-rs is running, it listens on two ports: an HTTP proxy on `127.0.0.1:8085` and a SOCKS5 proxy on `127.0.0.1:8086`. Use whichever port your client supports — both route traffic through the Apps Script relay.
+
+## HTTP proxy (browsers)
+
+<Tabs>
+  <Tab title="Firefox">
+    1. Open **Settings** and search for `proxy`.
+    2. Click **Network Settings**.
+    3. Select **Manual proxy configuration**.
+    4. Set **HTTP Proxy** to `127.0.0.1`, port `8085`.
+    5. Check **Also use this proxy for HTTPS**.
+    6. Click **OK**.
+  </Tab>
+  <Tab title="Chrome / Edge">
+    Chrome and Edge use the operating system's system proxy settings. The easiest approach is to install the [Proxy SwitchyOmega](https://chrome.google.com/webstore/detail/proxy-switchyomega) extension, create a proxy profile set to `127.0.0.1:8085`, and activate it when needed.
+  </Tab>
+  <Tab title="macOS system-wide">
+    1. Open **System Settings** → **Network**.
+    2. Select your active network interface (e.g. Wi-Fi) → **Details**.
+    3. Go to the **Proxies** tab.
+    4. Enable **Web Proxy (HTTP)** and set the server to `127.0.0.1`, port `8085`.
+    5. Enable **Secure Web Proxy (HTTPS)** and set the same address.
+    6. Click **OK**.
+  </Tab>
+  <Tab title="Windows system-wide">
+    1. Open **Settings** → **Network & Internet** → **Proxy**.
+    2. Under **Manual proxy setup**, toggle **Use a proxy server** on.
+    3. Set the address to `127.0.0.1` and port to `8085`.
+    4. Click **Save**.
+  </Tab>
+</Tabs>
+
+## SOCKS5 proxy
+
+The SOCKS5 proxy on port `8086` requires no username or password. It works for HTTP, HTTPS, and non-HTTP protocols such as Telegram MTProto and raw TCP.
+
+mhrv-rs auto-detects each incoming connection and routes it appropriately:
+
+- HTTPS traffic → Apps Script relay
+- Google-owned domains (`google.com`, `youtube.com`, etc.) → direct SNI-rewrite tunnel
+- Raw TCP (non-HTTP) → direct connection, or through an upstream SOCKS5 if `upstream_socks5` is configured
+
+**Telegram:**
+
+1. Open Telegram **Settings** → **Advanced** → **Connection type**.
+2. Select **Use custom proxy** → **SOCKS5**.
+3. Set **Server** to `127.0.0.1`, **Port** to `8086`.
+4. Leave username and password blank.
+5. Click **Save**.
+
+<Note>
+Apps Script only speaks HTTP request/response. Telegram's MTProto protocol cannot travel through it. When using SOCKS5, MTProto connections fall back to direct TCP — meaning they bypass the relay entirely. If your ISP blocks Telegram at the TCP level, MTProto will still be blocked. For a full Telegram tunnel, chain mhrv-rs with xray — see [/advanced/xray-chaining](/advanced/xray-chaining).
+</Note>
+
+## Verifying it works
+
+<Steps>
+  <Step title="Check the status indicator">
+    The desktop UI should show **Status: running** in green. If it shows stopped or an error, check the config and restart.
+  </Step>
+  <Step title="Run the Test">
+    Click the **Test** button in the UI. A green result means the relay is healthy and responding end-to-end.
+  </Step>
+  <Step title="Check your IP">
+    With the proxy active in your browser, visit [https://icanhazip.com](https://icanhazip.com). The IP address shown should be a Google IP, not your real IP address.
+  </Step>
+  <Step title="Check the log panel">
+    If anything looks wrong, open the **Recent log** panel at the bottom of the UI. Errors and relay failures are logged there with enough detail to diagnose most problems.
+  </Step>
+</Steps>
+
+<Tip>
+You can also verify the relay from the command line without the UI:
+
+```bash
+./mhrv-rs test
+```
+
+This sends one request end-to-end through the relay and reports success or failure with latency.
+</Tip>

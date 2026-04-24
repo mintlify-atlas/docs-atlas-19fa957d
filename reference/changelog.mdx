@@ -1,0 +1,50 @@
+---
+title: "mhrv-rs version history and release notes"
+description: "Version history for MasterHttpRelayVPN-RUST: new features, bug fixes, Android support, UI improvements, and platform-specific changes by release."
+---
+
+Release notes for mhrv-rs. For the full list of releases and binary downloads, see the [GitHub releases page](https://github.com/therealaleph/MasterHttpRelayVPN-RUST/releases).
+
+<AccordionGroup>
+
+<Accordion title="v1.2.9 — Real-IP leak fix, youtube_via_relay, scan-sni fixes">
+- **Real-IP leak fix (issue #104):** Extended the forwarded-headers filter in the Apps Script relay path to strip every identity-revealing header (`X-Forwarded-For`, `X-Real-IP`, `Forwarded`, `Via`, `CF-Connecting-IP`, `True-Client-IP`, `Fastly-Client-IP`, and 10 more) before shipping the request to Apps Script. If a user sits behind a local proxy (xray/v2rayNG) or a browser extension that inserts these headers, the real IP no longer leaks through the relay path to the origin server.
+- **`youtube_via_relay` config toggle (issue #102):** Ported from upstream Python. When enabled, YouTube traffic opts out of the SNI-rewrite tunnel and goes through Apps Script instead, bypassing Google's SafeSearch-on-SNI filter. Trade-off: adds the fixed `Google-Apps-Script` User-Agent and counts YouTube against your daily quota. Off by default.
+- **`scan-sni` chunked-DoH fix (PR #97):** `dns.google` replies with `Transfer-Encoding: chunked`; the raw payload was previously sent to `serde_json` with chunk framing still embedded, causing every PTR parse to fail and `scan-sni` to discover nothing. Fixed with proper HTTP body parsing (chunked + Content-Length), including unit tests.
+- **`scan-sni` TLS verification (PR #98):** The DoH client to `dns.google` was using `NoVerify`, allowing an on-path MITM to forge PTR answers and poison the discovered SNI pool. Switched to the normal webpki root store.
+- **UI build fix for `youtube_via_relay`:** The new config field was added to `Config` but not propagated to `FormState` / `ConfigWire` in `src/bin/ui.rs`, causing `mhrv-rs-ui` to fail compilation in v1.2.8. v1.2.9 is the clean release; v1.2.8 exists as a tag but has no release assets.
+</Accordion>
+
+<Accordion title="v1.2.7 — SNI rotation cert fix, tunnel-node scaffolding">
+- **SNI rotation cert fix (PR #92):** `accounts.googl.com` (a typo) was not present in Google's GFE certificate SAN list, causing every Nth connection where SNI rotation landed on it to fail TLS validation with `verify_ssl=true`. Replaced with `accounts.google.com`, which is covered by the `*.google.com` wildcard.
+- **Tunnel-node scaffolding (PR #93):** Added a standalone Rust/axum server and `CodeFull.gs` for users who want to deploy a remote tunnel node. This is part 1 of 3 of the Full Tunnel Mode feature — all new files, no changes to existing code. The `mode: full` dispatch that activates it will land in a later PR.
+</Accordion>
+
+<Accordion title="v1.2.6 — Range-parallel hardening, scan-sni subcommand, Android CA note">
+- **Range-parallel hardening (PR #78):** Added `Content-Range` validation before stitching 206 responses. Invalid responses no longer combine into a fake 200 OK — an invalid probe falls back to a normal single GET, and invalid later chunks fall back to the probe response.
+- **Same-port config rejection (PR #79):** Configs that set `listen_port` and `socks5_port` to the same value are now rejected at config-load time (and in the UI form) with a clear error message, before a runtime bind failure occurs.
+- **Android user-CA trust note:** Added README documentation on the Android 7+ restriction that prevents apps like Telegram, WhatsApp, and Instagram from trusting user-installed CAs (issues #74, #81). Workarounds: PROXY_ONLY mode or `upstream_socks5`.
+- **CI infrastructure fixes:** Fixed parallel job race on `/var/lib/apt/lists/lock` on self-hosted runners by pre-installing packages at runner setup time. Fixed rust-cache v2 bin-pruning that was wiping the `rustup` binary between jobs, causing TOML parse errors on subsequent steps. Set `cache-bin: "false"` and moved `cargo-ndk` to `/usr/local/bin/`.
+- **New `mhrv-rs scan-sni` subcommand (PR #83):** Pulls Google's IP ranges, performs PTR lookups via `dns.google` on each IP to discover Google-related hostnames, then TLS-probes each discovered SNI against the configured `google_ip` to check if it bypasses DPI. Useful for rebuilding a working SNI pool on a new ISP.
+</Accordion>
+
+<Accordion title="v1.2.0 — Google-only bootstrap mode">
+- **New `google_only` bootstrap mode:** Direct SNI-rewrite tunnel to `*.google.com` for users whose ISP blocks `script.google.com`. Allows reaching Google Apps Script to deploy `Code.gs` without needing a relay first. No Deployment ID or Auth key required in this mode. Non-Google traffic passes through directly (no relay).
+- **Mode selector in UI and Android app:** Desktop UI and Android app now expose a mode picker. The CLI reads the `mode` field from `config.json`.
+- **Backward compatible:** Existing `apps_script` configs load without any changes required.
+- **New `config.google-only.example.json`:** Ready-to-use example config for the bootstrap mode, included at the repository root.
+</Accordion>
+
+<Accordion title="v1.1.0 — Android UI overhaul, wgpu fallback, OpenWRT mipsel">
+- **Unified Connect/Disconnect button:** Single button that is green when idle and turns red when connected.
+- **Connection mode picker:** Choose between VPN (TUN) mode and Proxy-only mode (issue #37).
+- **App splitting:** Control which apps are routed through the VPN — all apps, only selected apps, or all except selected apps.
+- **Persian/English UI toggle:** Language switch with proper RTL/LTR layout switching.
+- **Collapsible "How to use" card:** Introductory guide can be collapsed after initial setup.
+- **Auto-check for updates:** Application checks for new releases on launch.
+- **Desktop fix:** Advanced section no longer resets to defaults after being reopened.
+- **wgpu renderer fallback (issue #28):** `MHRV_RENDERER=wgpu` enables DX12/Vulkan rendering for Windows machines without OpenGL 2.0 support, including older hardware, RDP sessions, and VMs.
+- **New OpenWRT mipsel-softfloat build target (issue #26):** Adds prebuilt static binaries for MT7621-based routers.
+</Accordion>
+
+</AccordionGroup>

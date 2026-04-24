@@ -1,0 +1,95 @@
+{
+  "projectType": "cli-tool",
+  "projectName": "MasterHttpRelayVPN-RUST",
+  "projectDescription": "A Rust-based DPI bypass proxy that routes traffic through a free Google Apps Script relay with TLS SNI concealment, available as both a CLI and cross-platform desktop UI with no runtime dependencies.",
+  "theme": "aspen",
+  "primaryColor": "#848c8e",
+  "lightColor": "#11161e",
+  "darkColor": "#cfd0d2",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "how-it-works",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Setup",
+            "pages": [
+              "setup/apps-script",
+              "setup/install",
+              "setup/certificate",
+              "setup/configure",
+              "setup/client-proxy"
+            ]
+          },
+          {
+            "group": "Platform Guides",
+            "pages": [
+              "platforms/windows",
+              "platforms/macos",
+              "platforms/linux",
+              "platforms/android",
+              "platforms/openwrt"
+            ]
+          },
+          {
+            "group": "Advanced",
+            "pages": [
+              "advanced/sni-pool",
+              "advanced/scan-ips",
+              "advanced/xray-chaining",
+              "advanced/multi-script"
+            ]
+          },
+          {
+            "group": "Reference",
+            "pages": [
+              "reference/cli",
+              "reference/config",
+              "reference/limitations",
+              "reference/security",
+              "reference/changelog"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Free DPI bypass via Google Apps Script relay — no paid VPN required",
+    "TLS SNI concealment: ISP sees www.google.com, not the real destination",
+    "Dual proxy: HTTP proxy (port 8085) and SOCKS5 proxy (port 8086)",
+    "Cross-platform: Linux, macOS, Windows, Android 7+, OpenWRT (musl static binary)",
+    "MITM with on-the-fly per-domain certificate generation via local CA",
+    "Desktop UI (egui) with live stats, SNI pool editor, IP scanner",
+    "Multi-script round-robin rotation for higher quota and availability",
+    "SNI rotation pool with per-name reachability probes",
+    "Optional upstream SOCKS5 chaining for non-HTTP traffic (Telegram, SSH via xray)",
+    "Response caching (50 MB), request coalescing, and connection pooling",
+    "No runtime dependencies — single ~2.5 MB binary",
+    "Android TUN bridge via tun2proxy for device-wide routing"
+  ],
+  "publicApiSurface": [
+    "mhrv-rs (default: serve) — start HTTP + SOCKS5 proxy server",
+    "mhrv-rs test — end-to-end probe of the Apps Script relay",
+    "mhrv-rs scan-ips — scan Google frontend IPs for reachability and latency",
+    "mhrv-rs test-sni — probe each SNI name in the rotation pool",
+    "mhrv-rs scan-sni — discover working SNIs using IPs from scan-ips",
+    "mhrv-rs --install-cert — install the local MITM CA certificate",
+    "mhrv-rs --no-cert-check — skip auto-install check on startup",
+    "mhrv-rs -c / --config PATH — specify custom config.json path",
+    "Config: mode (apps_script | google_only)",
+    "Config: google_ip, front_domain, script_id / script_ids, auth_key",
+    "Config: listen_host, listen_port, socks5_port, log_level, verify_ssl",
+    "Config: upstream_socks5, parallel_relay, sni_hosts, hosts",
+    "Config: fetch_ips_from_api, max_ips_to_scan, scan_batch_size, google_ip_validation",
+    "Config: normalize_x_graphql, youtube_via_relay"
+  ]
+}

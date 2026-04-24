@@ -1,0 +1,53 @@
+---
+title: "MasterHttpRelayVPN-RUST: DPI bypass via Google"
+description: "mhrv-rs is a free, open-source Rust proxy that bypasses DPI censorship via a Google Apps Script relay with TLS SNI concealment and no runtime dependencies."
+---
+
+mhrv-rs is a local proxy that runs on your machine and routes your traffic through a free Google Apps Script endpoint you deploy in your own Google account. Your ISP's deep-packet inspection (DPI) sees only a standard HTTPS connection to `www.google.com`; the real destination is fetched on your behalf from inside Google's infrastructure. It is aimed at people on heavily censored networks — including Iran — who need a reliable, zero-cost bypass that requires no VPN subscription, no server to rent, and no Python installation. You download a single binary and run it.
+
+<CardGroup cols={2}>
+  <Card title="Single binary" icon="box">
+    A ~2.5 MB executable with no runtime dependencies. Download and run — no Python, no pip, no system packages.
+  </Card>
+  <Card title="Free to use" icon="circle-dollar-sign">
+    Uses a Google Apps Script deployed in your own free Google account. No paid plan required at any step.
+  </Card>
+  <Card title="TLS SNI concealment" icon="shield">
+    Connects to a Google IP with SNI set to `www.google.com`. DPI sees Google; actual traffic is routed via `script.google.com` inside the encrypted tunnel.
+  </Card>
+  <Card title="Desktop UI included" icon="monitor">
+    Ships with both a headless CLI (`mhrv-rs`) and a full desktop UI (`mhrv-rs-ui`, built with egui) for easy configuration.
+  </Card>
+</CardGroup>
+
+## Why mhrv-rs?
+
+The original project, [MasterHttpRelayVPN](https://github.com/masterking32/MasterHttpRelayVPN) by [@masterking32](https://github.com/masterking32), is the source of the idea, the Google Apps Script protocol, and the proxy architecture. All credit for the original work goes to him.
+
+The Python version requires Python, `pip install cryptography h2`, and system-level dependencies. On a censored network that installation process is often itself broken — PyPI may be blocked, wheels may be missing, and Windows machines may not have Python at all. mhrv-rs replaces the client side with a ~2.5 MB Rust binary. You download it and run it. Nothing else.
+
+## Supported platforms
+
+| Platform | Architectures |
+|---|---|
+| Linux (glibc) | x86\_64, aarch64 |
+| Linux (musl static, OpenWRT, Alpine) | x86\_64, aarch64 |
+| macOS | x86\_64 (Intel), aarch64 (Apple Silicon) |
+| Windows | x86\_64 |
+| Android 7.0+ | arm64-v8a, armeabi-v7a, x86\_64, x86 (universal APK) |
+
+Prebuilt archives for all platforms are available on the [releases page](https://github.com/therealaleph/MasterHttpRelayVPN-RUST/releases).
+
+## What's included
+
+Each release archive contains two binaries and a launcher script:
+
+| File | Purpose |
+|---|---|
+| `mhrv-rs` / `mhrv-rs.exe` | CLI. Headless use, servers, automation. Works on all platforms with no system dependencies on macOS or Windows. |
+| `mhrv-rs-ui` / `mhrv-rs-ui.exe` | Desktop UI (egui). Config form, Start/Stop/Test buttons, live traffic stats, and a log panel. |
+| `run.sh` / `run.bat` / `run.command` | Platform launcher: installs the MITM CA (requires sudo/admin on first run) and then starts the UI. Use this on first run. |
+
+macOS archives also ship `mhrv-rs.app` (in `*-app.zip`) — a double-clickable app bundle. You still need to run `run.command` or `mhrv-rs --install-cert` once to install the local CA.
+
+Ready to get started? Follow the [quickstart guide](/quickstart) to go from zero to browsing through the relay in about 15 minutes.

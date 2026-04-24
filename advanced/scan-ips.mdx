@@ -1,0 +1,83 @@
+---
+title: "Scan for the fastest Google frontend IP"
+description: "Use scan-ips to probe Google frontend IPs for TLS reachability and latency, then update google_ip with the fastest result for your network."
+---
+
+mhrv-rs connects to Google's edge network via a specific IP address (`google_ip` in config). Different IPs in Google's frontend pool may have different latency or reachability depending on your geographic location, ISP routing, and peering arrangements. The `scan-ips` command — also available as the **scan** button in the UI — probes known Google frontend IPs and ranks them by latency so you can pick the fastest one for your network.
+
+## Run the scan
+
+```bash
+./mhrv-rs scan-ips
+```
+
+The UI equivalent: click the **scan** button next to the Google IP field. mhrv-rs opens a TLS connection to each candidate IP using your configured `front_domain` as the SNI, measures the round-trip time, and prints a sorted table:
+
+```
+Scanning 28 Google frontend IPs (SNI=www.google.com, timeout=4s)...
+
+IP                      LATENCY   STATUS
+--------------------  ---------   -------
+216.239.38.120          38ms      OK
+216.239.36.120          41ms      OK
+142.250.80.142          55ms      OK
+...
+34.107.221.82               -     timeout
+
+3 / 28 reachable. Fastest:
+  216.239.38.120 (38 ms)
+  216.239.36.120 (41 ms)
+  142.250.80.142 (55 ms)
+
+To use the fastest, set "google_ip" in config.json to the top result above.
+```
+
+## Update google\_ip
+
+After scanning, copy the fastest IP into your config:
+
+```json config.json
+{
+  "google_ip": "216.239.38.120"
+}
+```
+
+Or paste it directly into the **Google IP** field in the desktop UI and click **Save config**.
+
+## Dynamic IP discovery
+
+By default, `scan-ips` probes a static list of 28 known Google frontend IPs. You can enable dynamic discovery to fetch IPs directly from Google's public IP ranges API:
+
+```json config.json
+{
+  "fetch_ips_from_api": true,
+  "max_ips_to_scan": 100,
+  "scan_batch_size": 100,
+  "google_ip_validation": true
+}
+```
+
+When `fetch_ips_from_api` is enabled, mhrv-rs:
+
+- Fetches `goog.json` from Google's public IP ranges API (`www.gstatic.com/ipranges/goog.json`)
+- Extracts all IPv4 CIDRs and expands them to individual IP addresses
+- Resolves a set of well-known Google domains (google.com, youtube.com, gmail.com, etc.) and identifies which CIDRs contain those IPs — these are treated as "priority" candidates
+- Randomly selects up to `max_ips_to_scan` candidates, with priority IPs chosen first
+- Tests the selected candidates for connectivity and, when `google_ip_validation` is enabled, validates that each IP serves a Google frontend by checking response headers (`server: gws`, `x-google-*`, or `alt-svc: h3=`)
+
+## Config options
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `fetch_ips_from_api` | bool | `false` | Enable dynamic IP discovery from goog.json instead of the static list |
+| `max_ips_to_scan` | int | `100` | Maximum number of IPs to probe when dynamic discovery is enabled |
+| `scan_batch_size` | int | `500` | Number of IPs to probe in parallel per batch. Must be greater than 0 |
+| `google_ip_validation` | bool | `true` | Validate that a responding IP serves Google's frontend (checks for GWS headers) |
+
+<Note>
+  Dynamic IP discovery may find IPs with lower latency than the static list, since Google's frontend pool is large and your local routing may favor IPs not in the default set. However, there is no guarantee those IPs will remain reachable or stable — Google updates its edge network regularly.
+</Note>
+
+<Tip>
+  Run `scan-ips` periodically if you notice increasing latency or failed relay tests. Google may re-route traffic across its edge network, making previously fast IPs slower or unreachable from your location.
+</Tip>

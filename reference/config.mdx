@@ -1,0 +1,133 @@
+---
+title: "mhrv-rs config.json complete field reference"
+description: "Complete reference for all mhrv-rs config.json fields: mode, networking, relay, SNI pool, IP scanning, and advanced routing options."
+---
+
+mhrv-rs reads its configuration from `config.json`. The desktop UI writes this file via the **Save** button; you can also edit it directly. Copy `config.example.json` from the release archive as a starting point.
+
+## Minimal example
+
+```json config.json
+{
+  "mode": "apps_script",
+  "google_ip": "216.239.38.120",
+  "front_domain": "www.google.com",
+  "script_id": "YOUR_DEPLOYMENT_ID",
+  "auth_key": "your-strong-secret",
+  "listen_host": "127.0.0.1",
+  "listen_port": 8085,
+  "socks5_port": 8086,
+  "log_level": "info",
+  "verify_ssl": true
+}
+```
+
+## Field reference
+
+### Mode and identity
+
+<ParamField path="mode" type="string" required>
+  Operating mode. Valid values:
+  - `"apps_script"` — full relay via Google Apps Script. Requires `script_id` and `auth_key`.
+  - `"google_only"` — SNI-rewrite tunnel for Google-owned domains only (bootstrap mode). No `script_id` or `auth_key` needed. Use this to reach `script.google.com` when your ISP blocks it, so you can deploy `Code.gs` before switching to `apps_script` mode.
+</ParamField>
+
+<ParamField path="google_ip" type="string" default="216.239.38.120">
+  IP address of the Google frontend edge server to connect to for all outbound TLS. The default is a solid starting point. Use `scan-ips` to find the fastest one from your network.
+</ParamField>
+
+<ParamField path="front_domain" type="string" default="www.google.com">
+  The TLS SNI hostname sent in outbound connections to `google_ip`. This is the name your ISP's DPI inspection layer sees. Keep this set to `www.google.com` unless you have a specific reason to change it and have verified the alternative with `test-sni`.
+</ParamField>
+
+### Relay credentials
+
+<ParamField path="script_id" type="string | string[]">
+  Apps Script Deployment ID(s). Required when `mode` is `"apps_script"`. Can be a single string or a JSON array of strings for round-robin rotation across multiple deployments. If both `script_id` and `script_ids` are present, `script_ids` takes precedence.
+</ParamField>
+
+<ParamField path="script_ids" type="string | string[]">
+  Alias for `script_id`. Takes precedence if both are set. Useful when you want to be explicit about running multiple IDs.
+</ParamField>
+
+<ParamField path="auth_key" type="string" required>
+  Shared secret matching the `AUTH_KEY` constant in your deployed `Code.gs`. Requests that do not include the correct key are rejected by the relay. Required when `mode` is `"apps_script"`. Choose a strong random string of 20 or more characters.
+</ParamField>
+
+### Networking
+
+<ParamField path="listen_host" type="string" default="127.0.0.1">
+  Bind address for the HTTP proxy listener. Set to `"0.0.0.0"` to accept connections from other devices on the network — for example, when running mhrv-rs on an OpenWRT router or a shared LAN machine.
+</ParamField>
+
+<ParamField path="listen_port" type="number" default="8085">
+  HTTP proxy listen port. Must differ from `socks5_port`.
+</ParamField>
+
+<ParamField path="socks5_port" type="number" default="listen_port + 1">
+  SOCKS5 proxy listen port. Defaults to `listen_port + 1` (i.e. `8086` when `listen_port` is `8085`). Must differ from `listen_port`. The SOCKS5 listener handles HTTP, HTTPS, and raw TCP — including Telegram MTProto, SSH, and IMAP.
+</ParamField>
+
+### Logging
+
+<ParamField path="log_level" type="string" default="warn">
+  Log verbosity. Accepted values (least to most verbose): `"error"`, `"warn"`, `"info"`, `"debug"`, `"trace"`. The `RUST_LOG` environment variable overrides this field.
+</ParamField>
+
+### TLS verification
+
+<ParamField path="verify_ssl" type="boolean" default="true">
+  Whether to verify TLS certificates for upstream connections from the Apps Script relay to the destination. Should remain `true` in production. Setting this to `false` disables TLS validation for relay-path connections and is not recommended outside of debugging.
+</ParamField>
+
+### Custom routing
+
+<ParamField path="hosts" type="object" default="{}">
+  Custom domain routing map. Key: a domain suffix (e.g. `"example.com"`), value: target host. Domains matched here are routed through the direct SNI-rewrite tunnel instead of the Apps Script relay, bypassing the fixed `Google-Apps-Script` User-Agent and quota usage. Useful for sites that reject the bot UA or where you want to avoid quota costs.
+</ParamField>
+
+<ParamField path="upstream_socks5" type="string">
+  Optional upstream SOCKS5 proxy address (e.g. `"127.0.0.1:50529"`) for non-HTTP raw TCP traffic. When set, raw-TCP flows from the SOCKS5 listener are forwarded through this proxy (e.g. a local xray or v2ray instance) instead of connecting directly. HTTP/HTTPS traffic through the Apps Script relay and SNI-rewrite tunnels is unaffected.
+</ParamField>
+
+### Advanced relay options
+
+<ParamField path="parallel_relay" type="number" default="0">
+  Fan-out factor for relay requests. `0` or `1` = round-robin across available script IDs (default). `2` or higher = fire that many Apps Script instances concurrently for each request and return the first successful response. Eliminates long-tail latency caused by a single slow script instance at the cost of using that many times more daily quota. The value is clamped to the number of available (non-blacklisted) script IDs.
+</ParamField>
+
+<ParamField path="normalize_x_graphql" type="boolean" default="false">
+  When enabled, strips the `features` and `fieldToggles` query parameters from Twitter/X GraphQL requests (`x.com/i/api/graphql/…`) before relaying. These parameters change frequently and bust the response cache. Stripping them dramatically improves cache hit rate when browsing Twitter/X. Off by default — some X endpoints may reject requests that omit these parameters. Enable and observe before keeping it on.
+</ParamField>
+
+<ParamField path="youtube_via_relay" type="boolean" default="false">
+  Route YouTube traffic through the Apps Script relay instead of the direct SNI-rewrite tunnel. When YouTube is SNI-rewritten, Google's frontend can enforce SafeSearch / Restricted Mode based on SNI — routing through Apps Script bypasses that check since the relay fetches from Google's own backend. Off by default. Trade-off: enabling this adds the fixed `Google-Apps-Script` User-Agent header and counts YouTube traffic against your Apps Script quota.
+</ParamField>
+
+<ParamField path="enable_batching" type="boolean" default="false">
+  Internal batching option. Currently unused in this build; reserved for future use.
+</ParamField>
+
+### SNI pool
+
+<ParamField path="sni_hosts" type="string[]">
+  Explicit SNI rotation pool for outbound TLS connections to `google_ip`. When omitted, mhrv-rs defaults to rotating through `[www, mail, drive, docs, calendar].google.com`. Set to an explicit list to control exactly which names are rotated — useful when one of the defaults is locally blocked (e.g. `mail.google.com` has been targeted in Iran at various times). Use `mhrv-rs test-sni` to verify what works from your network before saving.
+</ParamField>
+
+### IP scanning
+
+<ParamField path="fetch_ips_from_api" type="boolean" default="false">
+  Enable dynamic IP discovery from Google's public `goog.json` IP ranges API during `scan-ips`. When enabled, the scan fetches all CIDRs, expands them to individual IPs, prioritizes IPs from well-known Google domains, then randomly selects up to `max_ips_to_scan` candidates to probe. May surface faster IPs than the built-in static list, but there is no guarantee any given IP will pass your ISP's DPI.
+</ParamField>
+
+<ParamField path="max_ips_to_scan" type="number" default="100">
+  Maximum number of IP candidates to test when `fetch_ips_from_api` is enabled. Only the selected candidates are actually probed, so keeping this reasonable avoids scanning thousands of addresses.
+</ParamField>
+
+<ParamField path="scan_batch_size" type="number" default="500">
+  Parallel batch size for `scan-ips` probing. Must be greater than `0`. Larger values increase parallelism and reduce scan time; very large values may cause resource exhaustion on constrained systems.
+</ParamField>
+
+<ParamField path="google_ip_validation" type="boolean" default="true">
+  Validate that IPs discovered during `scan-ips` actually serve the Google frontend by checking response headers. Disabling this may let non-frontend IPs appear in results.
+</ParamField>

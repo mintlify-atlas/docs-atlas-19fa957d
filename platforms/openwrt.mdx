@@ -1,0 +1,86 @@
+---
+title: "Run mhrv-rs on OpenWRT routers"
+description: "Deploy mhrv-rs on OpenWRT using the static musl binary and the included procd init script to proxy all LAN devices through the relay."
+---
+
+The `mhrv-rs-linux-musl-*` archives ship a fully static CLI binary with no libc dependency and a procd init script for OpenWRT. Memory footprint is approximately 15–20 MB resident, suitable for any router with at least 128 MB RAM.
+
+<Steps>
+  <Step title="Download the archive">
+    From a machine with internet access, go to the [releases page](https://github.com/therealaleph/MasterHttpRelayVPN-RUST/releases) and download `mhrv-rs-linux-musl-amd64.tar.gz`. Extract it locally.
+  </Step>
+
+  <Step title="Copy files to the router">
+    ```bash
+    scp mhrv-rs root@192.168.1.1:/usr/bin/mhrv-rs
+    scp mhrv-rs.init root@192.168.1.1:/etc/init.d/mhrv-rs
+    scp config.json root@192.168.1.1:/etc/mhrv-rs/config.json
+    ```
+  </Step>
+
+  <Step title="Enable and start the service">
+    SSH into the router and run:
+
+    ```sh
+    chmod +x /usr/bin/mhrv-rs /etc/init.d/mhrv-rs
+    /etc/init.d/mhrv-rs enable
+    /etc/init.d/mhrv-rs start
+    ```
+  </Step>
+
+  <Step title="View logs">
+    ```sh
+    logread -e mhrv-rs -f
+    ```
+  </Step>
+</Steps>
+
+## Config for LAN-wide use
+
+Set `listen_host` to `0.0.0.0` so the router accepts connections from all LAN devices instead of only localhost:
+
+```json config.json
+{
+  "mode": "apps_script",
+  "google_ip": "216.239.38.120",
+  "front_domain": "www.google.com",
+  "script_id": "YOUR_DEPLOYMENT_ID",
+  "auth_key": "your-strong-secret",
+  "listen_host": "0.0.0.0",
+  "listen_port": 8085,
+  "socks5_port": 8086,
+  "log_level": "warn"
+}
+```
+
+## Pointing LAN devices at the proxy
+
+Once the service is running with `listen_host: "0.0.0.0"`, configure each LAN device to use one of:
+
+- **HTTP proxy:** `<router-LAN-ip>:8085`
+- **SOCKS5 proxy:** `<router-LAN-ip>:8086`
+
+Replace `<router-LAN-ip>` with the router's LAN IP address (commonly `192.168.1.1`).
+
+## No CA install needed for CLI-only mode
+
+On a headless router the MITM CA is generated and stored in the mhrv-rs data directory, but it is **not** installed into any system trust store. The router itself does not need to trust the CA to relay traffic.
+
+However, LAN devices that point their HTTP proxy at the router will receive MITM-signed certificates for HTTPS sites. Each of those devices must individually trust the mhrv-rs CA if they are to connect without certificate warnings. Export `ca/ca.crt` from the router's mhrv-rs data directory and import it into each device's trust store.
+
+## Resource usage
+
+| Metric | Value |
+|---|---|
+| RAM (resident) | ~15–20 MB |
+| Dependencies | None — fully static binary |
+| Minimum router RAM | 128 MB |
+| CPU | Negligible; single-threaded async I/O |
+
+<Note>
+  The desktop UI binary (`mhrv-rs-ui`) is not included in the musl archives. Routers are headless — use the CLI exclusively. Manage configuration by editing `/etc/mhrv-rs/config.json` directly over SSH.
+</Note>
+
+<Tip>
+  When debugging relay connectivity issues, run `logread -e mhrv-rs` on the router to inspect recent log output. Setting `"log_level": "info"` in `config.json` gives more detail (relay calls, timeouts, blacklisted scripts). Switch back to `"warn"` for normal operation to reduce log volume.
+</Tip>

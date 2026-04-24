@@ -1,0 +1,130 @@
+---
+title: "Run mhrv-rs on Android: device-wide DPI bypass"
+description: "Install the universal APK on Android 7+, deploy your Apps Script, install the MITM certificate, and route all device traffic through the proxy."
+---
+
+The Android app wraps the same mhrv-rs Rust crate as the desktop build, adds a Compose UI, and uses `VpnService` + `tun2proxy` to route all device traffic through the proxy without per-app configuration. Supports arm64, armv7, x86\_64, and x86 on Android 7.0+.
+
+## Architecture
+
+```
+Any app on the device
+        │
+        ▼
+VpnService TUN  ──► tun2proxy (in-process)
+                        │
+                        ▼
+                Local SOCKS5 listener  ──► mhrv-rs dispatcher
+                                                 │
+                         ┌───────────────────────┤
+                         ▼                       ▼
+               sni-rewrite tunnel        Apps Script relay
+               (Google-owned hosts       (everything else,
+                direct to google_ip)     via your /exec URL)
+```
+
+<Steps>
+  <Step title="Install the APK">
+    Go to the [releases page](https://github.com/therealaleph/MasterHttpRelayVPN-RUST/releases/latest) and download `mhrv-rs-android-universal-v*.apk`.
+
+    Tap the downloaded file to open the installer. When Android asks **"Allow this source to install apps?"**, tap **Settings → Allow from this source → Back → Install**.
+  </Step>
+
+  <Step title="Deploy Apps Script">
+    This step is easiest done on a laptop. Go to [script.google.com](https://script.google.com) → **New project**, paste the contents of `Code.gs`, set a strong `AUTH_KEY`, then **Deploy → New deployment → Web app** (Execute as: **Me**, Who has access: **Anyone**). Copy the `/exec` URL and your `AUTH_KEY`.
+
+    See the full instructions in the project's setup guide if you need them.
+  </Step>
+
+  <Step title="Enter your config in the app">
+    Open the app and fill in:
+
+    | Field | What to enter |
+    |---|---|
+    | **Deployment URL(s) or script ID(s)** | The `/exec` URL you copied. Paste multiple URLs (one per line) to round-robin between them |
+    | **auth\_key** | The exact string you set as `AUTH_KEY` in `Code.gs` |
+    | **google\_ip** | Tap **Auto-detect google\_ip** to populate this automatically |
+    | **front\_domain** | Leave at `www.google.com` |
+
+    Tap outside the text fields to dismiss the keyboard.
+  </Step>
+
+  <Step title="Run the SNI tester">
+    Expand **SNI pool + tester** and tap **Test all**.
+
+    | Result | Meaning | Action |
+    |---|---|---|
+    | Green check + latency ms | SNI passes through your network | Proceed |
+    | `connect timeout` on every row | `google_ip` is unreachable | Tap **Auto-detect google\_ip**, then Test all again |
+    | `connect timeout` on some rows | Those SNIs are DPI-filtered | Uncheck the failing rows |
+
+    If Auto-detect still fails on every row, your network is blocking Google's edge entirely.
+  </Step>
+
+  <Step title="Install the MITM certificate">
+    Tap **Install MITM certificate**. A dialog shows the certificate fingerprint — tap **Install**. The app then:
+
+    1. Saves a copy to `Downloads/mhrv-ca.crt`
+    2. Opens the Android **Settings** app
+
+    In Settings, tap the **search bar** at the top and type `CA certificate`. Open the result labelled **"CA certificate"** (not "VPN & app user certificate"). Tap **Install anyway** when warned about network monitoring. Pick **Downloads → mhrv-ca.crt**, give it a name, tap **OK**.
+
+    Switch back to the mhrv-rs app — a snackbar confirms **Certificate installed ✓**.
+  </Step>
+
+  <Step title="Start the tunnel">
+    Tap **Start**. Android shows the VPN-permission dialog — tap **OK**. A key icon appears in the status bar indicating the VPN is active.
+
+    Open Chrome and browse to a few sites to confirm traffic is flowing through the relay. Expand **Live logs** in the app to watch traffic in real time.
+  </Step>
+</Steps>
+
+## Android CA install notes
+
+- Android requires a screen lock (PIN, pattern, or password) to install user CA certificates. If you don't have one, Android will prompt you to set one. You can remove it after the install; the certificate stays trusted.
+- On Android 11+ the inline CA install dialog no longer works, requiring manual navigation through Settings. Searching for `CA certificate` in the Settings search bar is the most reliable method across Pixel, Samsung, and Xiaomi devices.
+
+## Known limitations
+
+These are inherent to the Apps Script relay approach, not bugs in the client.
+
+- **HTTPS only works in apps that trust user CAs.** Chrome and Firefox work. Telegram, WhatsApp, Instagram, YouTube, banking apps, games, and Netflix do not — they explicitly opt out of trusting user-installed CAs (Android 7+ default). This is an Android security design.
+- **UDP / QUIC (HTTP/3) doesn't go through.** The SOCKS5 listener handles TCP only. Chrome falls back to HTTP/2 over TCP automatically, so browsing is unaffected.
+- **IPv6 leaks.** The TUN only routes IPv4 (`0.0.0.0/0`). IPv6 traffic goes out your normal interface. Disable IPv6 on Wi-Fi if you need privacy, not just DPI bypass.
+- **Cloudflare Turnstile loops.** Sites that challenge every request will re-challenge after each page load because the Apps Script egress IP rotates per request and the `User-Agent` is fixed to `Google-Apps-Script`.
+- **Daily Apps Script quota.** Each `/exec` has a 20 k/day limit for consumer Google accounts. Add multiple `/exec` URLs (one per line) for higher throughput.
+
+## Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| `504 Relay timeout` in Chrome | Apps Script deployment not responding | Re-check the `/exec` URL — it must end in `/exec`, not `/dev` |
+| `NET::ERR_CERT_AUTHORITY_INVALID` | MITM CA not installed | Redo step 5. Make sure you chose "CA certificate" in Settings, not VPN or Wi-Fi |
+| All SNIs time out in tester | `google_ip` is stale | Tap **Auto-detect google\_ip** |
+| SNI tester red on some rows | Those SNIs are DPI-filtered | Uncheck the failing rows in the rotation pool |
+| App closes when tapping Stop | Race bug in v1.0.0 / v1.0.1 | Upgrade to v1.0.2 or later |
+| `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | Old APK signed with a different key (pre-v1.0.2) | Uninstall the old version first, then install the new APK |
+| Cloudflare Turnstile loops | Known limitation | No fix within this architecture |
+| Banking / streaming apps show cert errors | Known limitation — apps opt out of user CAs | No fix — use `google_only` mode or `upstream_socks5` for those apps |
+
+## UI quick reference
+
+| Control | Location | Notes |
+|---|---|---|
+| **Deployment URL(s) or script ID(s)** | Apps Script relay section | One per line; round-robin dispatch |
+| **auth\_key** | Apps Script relay section | Must match `AUTH_KEY` in `Code.gs` |
+| **google\_ip / front\_domain** | Network section | Auto-detect button fills `google_ip` via DNS |
+| **Auto-detect google\_ip** | Under the Network row | Re-resolves `www.google.com` and repairs `front_domain` if corrupted |
+| **SNI pool + tester** | Collapsible | Checkboxes for rotation; per-row Test + Test all |
+| **Advanced** | Collapsible | `verify_ssl`, `log_level`, `parallel_relay`, `upstream_socks5` |
+| **Start / Stop** | Bottom row | 2-second debounce between taps |
+| **Install MITM certificate** | Below Start/Stop | Saves PEM → opens Settings → search "CA certificate" |
+| **Live logs** | Collapsible | 500 ms poll of the proxy's log ring buffer |
+
+<Warning>
+  Apps that do not trust user CAs (Telegram, WhatsApp, Netflix, most banking apps) will see certificate errors through the proxy. For those apps you have three options: use **google\_only** mode (no CA required, Google services only), configure **upstream\_socks5** to route raw TCP to an external VPS, or point the app's built-in SOCKS5 setting at `127.0.0.1:1081` if the VPN is running in `PROXY_ONLY` mode.
+</Warning>
+
+<Note>
+  The full Android guide — including the Farsi translation, detailed troubleshooting steps, and the log-collection command — is available in the source repository at [`docs/android.md`](https://github.com/therealaleph/MasterHttpRelayVPN-RUST/blob/main/docs/android.md).
+</Note>

@@ -1,0 +1,109 @@
+---
+title: "Run mhrv-rs on Linux: glibc and musl builds"
+description: "Run mhrv-rs on Linux x86_64 or aarch64 — glibc for modern distros or static musl for Alpine and older systems. CLI and desktop UI supported."
+---
+
+mhrv-rs ships both glibc-linked and fully static musl builds for Linux. Use the glibc build on Ubuntu 22.04+, Debian, Fedora, and Arch. Use the musl build on Alpine, Ubuntu 20.04 (GLIBC\_2.39 errors), or any system without a modern glibc.
+
+## Download
+
+| Build | Archive | Use when |
+|---|---|---|
+| glibc x86\_64 | `mhrv-rs-linux-amd64.tar.gz` | Ubuntu 22.04+, Debian, Fedora, Arch |
+| glibc aarch64 | `mhrv-rs-linux-arm64.tar.gz` | Raspberry Pi, ARM servers |
+| musl x86\_64 (static) | `mhrv-rs-linux-musl-amd64.tar.gz` | Alpine, Ubuntu 20.04, old glibc |
+
+Download your archive from the [releases page](https://github.com/therealaleph/MasterHttpRelayVPN-RUST/releases).
+
+<Steps>
+  <Step title="Extract the archive">
+    ```bash
+    tar -xzf mhrv-rs-linux-amd64.tar.gz
+    ```
+  </Step>
+
+  <Step title="Install the MITM CA">
+    Run the launcher script (which installs the CA and then starts the UI), or install the CA directly:
+
+    ```bash
+    # Using the launcher (installs CA + starts UI)
+    sudo ./run.sh
+
+    # Or install the CA only
+    sudo ./mhrv-rs --install-cert
+    ```
+  </Step>
+
+  <Step title="Launch the UI">
+    ```bash
+    ./mhrv-rs-ui
+    ```
+
+    For CLI-only (headless / server) use, run:
+
+    ```bash
+    ./mhrv-rs serve
+    ```
+  </Step>
+
+  <Step title="Configure">
+    In the UI, fill in your Apps Script ID, auth key, and Google IP (default `216.239.38.120`). Click **Save**, then **Start**.
+
+    For CLI use, copy `config.example.json` to `~/.config/mhrv-rs/config.json` and edit it before running `./mhrv-rs serve`.
+  </Step>
+
+  <Step title="Set proxy">
+    The method depends on your desktop environment. For **Firefox**: **Settings → Network Settings → Manual proxy configuration** → HTTP proxy `127.0.0.1`, port `8085`, tick **Also use this proxy for HTTPS**.
+
+    For other applications, point them at `127.0.0.1:8085` (HTTP proxy) or `127.0.0.1:8086` (SOCKS5).
+  </Step>
+</Steps>
+
+## Desktop UI dependencies
+
+The `mhrv-rs-ui` binary links against common desktop libraries. On most desktop distros these are already installed. On a minimal or headless system you may need to install them:
+
+```bash
+# Ubuntu / Debian
+sudo apt-get install libxkbcommon0 libwayland-client0 libxcb1 libgl1 libx11-6 libgtk-3-0
+```
+
+The libraries needed are: `libxkbcommon`, `libwayland-client`, `libxcb`, `libgl`, `libx11`, `libgtk-3`.
+
+On a headless server where these are unavailable or unnecessary, use `./mhrv-rs serve` instead.
+
+## Headless / server use
+
+Run the proxy without any UI:
+
+```bash
+./mhrv-rs serve
+```
+
+Place `config.json` in `~/.config/mhrv-rs/` or in the current working directory. Set `listen_host` to `0.0.0.0` if you want to serve other machines on the same LAN:
+
+```json
+{
+  "listen_host": "0.0.0.0",
+  "listen_port": 8085
+}
+```
+
+## Config file location
+
+```
+~/.config/mhrv-rs/config.json
+```
+
+The CLI also falls back to `./config.json` in the current directory for compatibility.
+
+## Removing the CA
+
+```bash
+sudo rm /usr/local/share/ca-certificates/mhrv-rs.crt
+sudo update-ca-certificates
+```
+
+<Note>
+  If you see an error like `version 'GLIBC_2.39' not found` when launching the binary, your system's glibc is too old. Download `mhrv-rs-linux-musl-amd64.tar.gz` instead — it is a fully static binary with no glibc dependency.
+</Note>

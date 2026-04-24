@@ -1,0 +1,96 @@
+---
+title: "Run mhrv-rs on macOS: Apple Silicon and Intel"
+description: "Install mhrv-rs on Apple Silicon or Intel Macs: use the .app bundle or CLI, run run.command once to install the CA and launch the UI."
+---
+
+mhrv-rs supports both Apple Silicon (arm64) and Intel (amd64) Macs. The app zip includes `mhrv-rs.app` for double-click launch and the `mhrv-rs` and `mhrv-rs-ui` binaries for CLI use.
+
+<Steps>
+  <Step title="Download the correct archive">
+    Go to the [releases page](https://github.com/therealaleph/MasterHttpRelayVPN-RUST/releases) and download the archive that matches your Mac:
+
+    | Mac type | Archive |
+    |---|---|
+    | Apple Silicon (M1 / M2 / M3) | `mhrv-rs-macos-arm64-app.zip` |
+    | Intel | `mhrv-rs-macos-amd64-app.zip` |
+
+    Not sure which you have? Click the Apple menu → **About This Mac** → look at the **Chip** row. If it says **Apple**, download `arm64`; if it says **Intel**, download `amd64`.
+
+    Extract the archive to **Applications** or any folder.
+  </Step>
+
+  <Step title="First run: install the CA and open the UI">
+    Double-click `run.command` in Finder, or run it from Terminal:
+
+    ```bash
+    ./run.command
+    ```
+
+    macOS will prompt for your password (sudo) to install the MITM CA into the System keychain. After that, `mhrv-rs-ui` opens automatically.
+
+    **Gatekeeper warning:** If macOS says the app is from an unidentified developer, right-click (or Control-click) `run.command` → **Open** → **Open** again to bypass the warning.
+  </Step>
+
+  <Step title="Configure">
+    In the UI, fill in:
+
+    | Field | Value |
+    |---|---|
+    | **Apps Script ID** | Your Deployment ID |
+    | **Auth key** | The secret you set in `Code.gs` |
+    | **Google IP** | `216.239.38.120` (default) |
+    | **Front domain** | `www.google.com` (leave as-is) |
+
+    Click **Save**, then **Start**.
+  </Step>
+
+  <Step title="Set system proxy">
+    **Option A — macOS system-wide proxy:**
+    Go to **System Settings → Network → Wi-Fi → Details → Proxies**. Enable **Web Proxy (HTTP)** and **Secure Web Proxy (HTTPS)**, both pointing to `127.0.0.1` port `8085`. Click **OK** and **Apply**.
+
+    **Option B — Browser extension:**
+    Install [Proxy SwitchyOmega](https://chromewebstore.google.com/detail/proxy-switchyomega/padekgcemlokbadohgkifijomclgjgif) in Chrome or Edge and configure it to use `127.0.0.1:8085`.
+  </Step>
+
+  <Step title="Test">
+    Click **Test** in the UI, or run in Terminal:
+
+    ```bash
+    ./mhrv-rs test
+    ```
+  </Step>
+</Steps>
+
+## Subsequent runs
+
+After the first run the CA stays trusted. Open `mhrv-rs.app` (inside the `*-app.zip`) directly — no need to run `run.command` again.
+
+## Manual CA install
+
+If you prefer to install the CA by hand rather than using `run.command`:
+
+```bash
+sudo ./mhrv-rs --install-cert
+```
+
+## Firefox CA
+
+The installer also patches Firefox's NSS certificate database via `certutil` (best-effort). If Firefox still shows a certificate warning after the install, import the CA manually:
+
+1. Open Firefox → **Settings → Privacy & Security → Certificates → View Certificates → Authorities → Import**
+2. Select `~/Library/Application Support/mhrv-rs/ca/ca.crt`
+3. Tick **Trust this CA to identify websites** → **OK**
+
+## Config file location
+
+```
+~/Library/Application Support/mhrv-rs/config.json
+```
+
+## Removing the CA
+
+Open **Keychain Access** → select the **System** keychain → search for `mhrv-rs` → select the certificate → press Delete.
+
+<Tip>
+  Run `./mhrv-rs scan-ips` in Terminal to rank Google frontend IPs by latency from your network. Paste the fastest result into the **Google IP** field in the UI.
+</Tip>

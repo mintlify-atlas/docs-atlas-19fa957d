@@ -1,0 +1,91 @@
+---
+title: "Install the local MITM certificate"
+description: "mhrv-rs needs a locally trusted CA to intercept HTTPS traffic. Install it once with the launcher script or the --install-cert flag."
+---
+
+mhrv-rs terminates TLS locally, re-encrypts each request, and forwards it through the Apps Script relay. To do this without browser warnings, your browser must trust the local Certificate Authority (CA) that mhrv-rs uses to mint per-site certificates on the fly. You install the CA once; it stays trusted for all future sessions.
+
+<Warning>
+The CA only trusts a certificate that you generated locally on your own machine. No remote party — including Google or the Apps Script relay — has the private key. The key is generated on your device and never leaves it.
+</Warning>
+
+## Using the launcher (recommended)
+
+The launcher script installs the CA and then starts the desktop UI in a single step. Use this on first run.
+
+<Tabs>
+  <Tab title="macOS">
+    Double-click `run.command` in Finder, or run it from a terminal:
+
+    ```bash
+    ./run.command
+    ```
+
+    macOS will ask for your password once (to add the CA to the System keychain), then the UI opens automatically.
+  </Tab>
+  <Tab title="Linux">
+    Run the launcher from a terminal:
+
+    ```bash
+    ./run.sh
+    ```
+
+    The script uses `sudo` to install the CA into the system trust store.
+  </Tab>
+  <Tab title="Windows">
+    Double-click `run.bat`. A UAC elevation prompt appears; accept it to allow the CA to be added to the Trusted Root Certification Authorities store. The UI opens automatically afterward.
+  </Tab>
+</Tabs>
+
+<Note>
+After the first install, you can open `mhrv-rs-ui` (or `mhrv-rs.app` on macOS) directly on later runs — the CA is already trusted and no elevated permissions are needed.
+</Note>
+
+## Manual install
+
+If you prefer not to use the launcher script, run the CLI with the `--install-cert` flag:
+
+```bash
+# Linux / macOS
+sudo ./mhrv-rs --install-cert
+
+# Windows (run as Administrator)
+mhrv-rs.exe --install-cert
+```
+
+## What happens during install
+
+1. A fresh CA keypair (`ca.crt` + `ca.key`) is generated on your machine in the OS user-data directory.
+2. The public `ca.crt` is added to the system trust store so browsers accept the per-site certificates mhrv-rs mints on the fly.
+3. The private `ca.key` never leaves your machine. Nothing uploads it, and no remote party can use it to impersonate sites to you.
+
+## Firefox certificate
+
+Firefox maintains its own NSS certificate store and does not read from the OS trust store. The installer attempts to add the CA to Firefox's NSS database via `certutil` (best-effort). If Firefox still shows certificate errors after install:
+
+1. Go to **Settings** → **Privacy & Security** → **Certificates** → **View Certificates**.
+2. Select the **Authorities** tab and click **Import**.
+3. Navigate to the `ca/` directory (see locations below) and select `ca.crt`.
+4. Check "Trust this CA to identify websites" and click **OK**.
+
+## CA file locations
+
+| Platform | Path |
+|---|---|
+| macOS | `~/Library/Application Support/mhrv-rs/ca/` |
+| Linux | `~/.config/mhrv-rs/ca/` |
+| Windows | `%APPDATA%\mhrv-rs\ca\` |
+
+## Removing the CA
+
+To fully uninstall the MITM CA from your system:
+
+**macOS** — Open **Keychain Access**, go to the **System** keychain, find the `mhrv-rs` certificate, and delete it.
+
+**Windows** — Run `certmgr.msc`, navigate to **Trusted Root Certification Authorities** → **Certificates**, find `mhrv-rs`, and delete it.
+
+**Linux** — Remove `/usr/local/share/ca-certificates/mhrv-rs.crt` and run:
+
+```bash
+sudo update-ca-certificates
+```

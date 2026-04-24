@@ -1,0 +1,87 @@
+---
+title: "Chain mhrv-rs with xray for Telegram and raw TCP"
+description: "Route non-HTTP traffic like Telegram MTProto, IMAP, and SSH through xray via the upstream_socks5 option while HTTP/HTTPS keeps using Apps Script."
+---
+
+The Apps Script relay only speaks HTTP request/response, so non-HTTP protocols — Telegram MTProto, IMAP, SSH, arbitrary raw TCP — cannot travel through it. Without additional configuration, these flows fall back to a direct TCP connection, which means an ISP that blocks Telegram will still block them even when mhrv-rs is running. Chaining mhrv-rs with xray (or v2ray / sing-box) routes non-HTTP flows through a VPS tunnel while keeping HTTP/HTTPS on the free Apps Script relay.
+
+## Architecture
+
+```
+Telegram  ┐                                                    ┌─ Apps Script ── HTTP/HTTPS
+          ├─ SOCKS5 :8086 ─┤ mhrv-rs ├─ SNI rewrite ─── google.com, youtube.com, …
+Browser   ┘                                                    └─ upstream SOCKS5 ─ xray ── VLESS ── your VPS   (Telegram, IMAP, SSH, raw TCP)
+```
+
+mhrv-rs inspects each incoming connection on its SOCKS5 listener and routes it based on protocol:
+
+- HTTP/HTTPS requests → Apps Script relay
+- Google-owned domains (`google.com`, `youtube.com`, etc.) → direct SNI-rewrite tunnel to Google's edge
+- Raw TCP (everything else) → `upstream_socks5` → xray → your VPS
+
+## What gets routed where
+
+| Traffic type | Route |
+|---|---|
+| HTTP/HTTPS requests | Apps Script relay (free, no VPS needed) |
+| google.com, youtube.com, and configured `hosts` | Direct SNI-rewrite tunnel to Google edge |
+| Raw TCP — Telegram MTProto, IMAP, SSH, WebSocket | upstream\_socks5 → xray → your VPS |
+
+## Prerequisites
+
+You need a running xray instance with a SOCKS5 inbound configured, and a VLESS, Trojan, or Shadowsocks outbound pointing at a VPS you control. The minimal xray inbound fragment to expose a local SOCKS5 listener on port 50529:
+
+```json xray-config.json
+{
+  "inbounds": [
+    {
+      "port": 50529,
+      "protocol": "socks",
+      "settings": { "auth": "noauth", "udp": false }
+    }
+  ]
+}
+```
+
+The outbound side is your existing xray configuration — any outbound protocol that reaches your VPS will work.
+
+## Configure mhrv-rs upstream\_socks5
+
+Add `upstream_socks5` to your mhrv-rs config pointing at xray's SOCKS5 inbound port:
+
+```json config.json
+{
+  "upstream_socks5": "127.0.0.1:50529"
+}
+```
+
+Or use the **Upstream SOCKS5** field in the desktop UI and click **Save config**. No restart is required — the value is read when a new raw-TCP connection arrives.
+
+## Verify Telegram works
+
+<Steps>
+  <Step title="Start xray">
+    Launch xray with your VLESS/Trojan/Shadowsocks outbound configured to reach your VPS. Confirm xray's SOCKS5 inbound is listening on the port you set in `upstream_socks5`.
+  </Step>
+  <Step title="Set upstream_socks5 in mhrv-rs">
+    Set `upstream_socks5` to xray's SOCKS5 port (e.g. `127.0.0.1:50529`) in the UI or config.json, then start or restart mhrv-rs.
+  </Step>
+  <Step title="Configure Telegram">
+    In Telegram: **Settings → Advanced → Connection type → Use custom proxy → SOCKS5**. Set host to `127.0.0.1` and port to `8086` (mhrv-rs's SOCKS5 port). Leave username and password empty.
+  </Step>
+  <Step title="Confirm connection">
+    Telegram should connect. mhrv-rs receives the incoming MTProto connection on its SOCKS5 listener, identifies it as raw TCP (not HTTP), and forwards it through xray to your VPS, which then connects to Telegram's servers.
+  </Step>
+</Steps>
+
+## HTTP/HTTPS is unchanged
+
+Routing Telegram through xray has no effect on browser traffic. HTTP and HTTPS connections arriving on mhrv-rs's HTTP proxy port (8085) or SOCKS5 port (8086) continue to be handled by the Apps Script relay exactly as before. Google-owned domains still use the direct SNI-rewrite tunnel. Only raw TCP flows — those that mhrv-rs cannot relay through Apps Script — are forwarded via `upstream_socks5`.
+
+<Note>
+  WebSocket connections — including ChatGPT streaming responses and Discord voice — also require xray chaining, because Apps Script does not support protocol upgrades. Any connection that attempts an HTTP Upgrade to WebSocket will fail through the relay and must go via `upstream_socks5` instead.
+</Note>
+
+<Warning>
+  The xray chain requires a VPS for non-HTTP traffic. Hosting a VPS has a cost. The Apps Script relay remains completely free for all HTTP and HTTPS traffic — you only need the VPS for raw TCP flows that cannot go through the relay.
+</Warning>

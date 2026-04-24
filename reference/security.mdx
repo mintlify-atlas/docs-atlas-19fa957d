@@ -1,0 +1,74 @@
+---
+title: "Security posture and trust model"
+description: "How mhrv-rs protects your traffic: local CA key isolation, auth_key relay security, TLS 1.3 to Google's edge, and what Google can see."
+---
+
+mhrv-rs is a man-in-the-middle proxy by design — it terminates your HTTPS sessions locally in order to forward them through Google's Apps Script relay. This page documents exactly what is protected, what trust is required, and what threat model the tool is designed for.
+
+## Local MITM CA
+
+mhrv-rs generates a Certificate Authority keypair (`ca.crt` + `ca.key`) locally in your OS user-data directory on first run. This CA is used to mint per-site leaf certificates on the fly as your browser connects to HTTPS sites.
+
+Key properties:
+
+- The private `ca.key` is generated on your machine and **never leaves it**. Nothing uploads it. No network request is made with the key.
+- No remote party — including the Apps Script relay or Google's infrastructure — can use this key to impersonate sites to you.
+- Per-site leaf certificates are minted on-the-fly by `rcgen` using this local CA.
+- You can revoke the CA at any time by removing it from your OS trust store and deleting the `ca/` folder from the user-data directory:
+  - **macOS:** Keychain Access → System → find `mhrv-rs` → delete
+  - **Windows:** `certmgr.msc` → Trusted Root Certification Authorities → Certificates → find and delete
+  - **Linux:** remove `/usr/local/share/ca-certificates/mhrv-rs.crt` and run `sudo update-ca-certificates`
+
+<Note>
+After revoking the CA, also delete the `ca/` folder from the user-data directory (`~/.config/mhrv-rs/ca/` on Linux, `~/Library/Application Support/mhrv-rs/ca/` on macOS, `%APPDATA%\mhrv-rs\ca\` on Windows). The next launch will generate a fresh CA, which you will need to trust again.
+</Note>
+
+## Relay authentication
+
+The `auth_key` you set in `config.json` and in `Code.gs` is a shared secret between your local mhrv-rs instance and the Apps Script relay you deployed.
+
+- Every request forwarded through the relay includes this key.
+- The relay rejects any request that does not present the correct key, preventing unauthorized use of your deployed Apps Script endpoint.
+- Choose a strong random secret of 20 or more characters. The key is only transmitted inside the TLS connection to Google's edge server — it is not visible to network observers.
+
+## Transport security (TLS 1.3)
+
+All connections from mhrv-rs to `google_ip` use **TLS 1.3**, implemented via `rustls` with the `ring` cryptographic backend.
+
+From the network's perspective, your machine is making standard HTTPS connections to a Google IP address with SNI set to `www.google.com` (or whichever name is in your SNI rotation pool). This is indistinguishable from normal browser traffic to the DPI layer.
+
+## What Google can see
+
+Using mhrv-rs requires trusting Google's infrastructure. Google's Apps Script sees:
+
+- The **destination URL** of each relayed request
+- The **request headers** (after mhrv-rs strips identity-revealing forwarding headers such as `X-Forwarded-For`, `X-Real-IP`, `Forwarded`, and similar)
+- The **request body** for POST/PUT requests
+
+This is the same trust model as any hosted proxy service. It is appropriate for censorship circumvention in environments where the ISP is the adversary. It is **not appropriate** if Google itself is the adversary or if you need to hide traffic content from Google.
+
+## What your ISP can see
+
+Your ISP's DPI layer can observe:
+
+- **TLS SNI:** `www.google.com` (or the active name from your SNI pool)
+- **Destination IP:** the Google edge IP configured in `google_ip`
+- That you are making **HTTPS connections to Google** — which is normal, high-volume, and effectively unblockable traffic
+
+The ISP **cannot** see:
+
+- The `Host` header inside the TLS stream (it is encrypted)
+- The Apps Script Deployment ID
+- The destination of any individual relayed request
+- The content of any request or response
+
+## What mhrv-rs does NOT do
+
+- **Does not provide anonymity.** Google sees every request you make through the relay.
+- **Does not protect against adversaries who control Google.** If your threat model includes Google, this tool is not suitable.
+- **Does not add end-to-end encryption beyond TLS.** The Apps Script relay fetches the destination over plain HTTPS on your behalf — the same security as a normal browser request.
+- **Does not hide your identity from destination sites.** Destination servers see requests from Google's Apps Script IP addresses, not your IP, but they can still fingerprint your browser via cookies and other means.
+
+<Warning>
+Keep `verify_ssl` set to `true` in `config.json`. Setting it to `false` disables TLS certificate validation for connections from the relay to upstream destinations, which allows any on-path attacker to intercept those connections undetected. This setting should only be changed for local debugging and must not be used in production.
+</Warning>

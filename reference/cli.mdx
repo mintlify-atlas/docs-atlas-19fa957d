@@ -1,0 +1,98 @@
+---
+title: "CLI reference — mhrv-rs commands and flags"
+description: "Complete reference for all mhrv-rs subcommands and flags: serve, test, scan-ips, scan-sni, test-sni, --install-cert, --config, and more."
+---
+
+`mhrv-rs` is the CLI binary included in every release. It supports multiple subcommands for running the proxy, testing connectivity, scanning IPs, and managing the MITM certificate. Use the `--help` flag for a quick reference.
+
+## Usage syntax
+
+```
+mhrv-rs [SUBCOMMAND] [OPTIONS]
+```
+
+## Subcommands
+
+### `mhrv-rs` (default / serve)
+
+Starts the HTTP proxy on `listen_port` and the SOCKS5 proxy on `socks5_port`. Reads configuration from `config.json`, initializes the MITM CA (generating it on first run), and begins accepting connections.
+
+```bash
+./mhrv-rs
+./mhrv-rs -c /path/to/config.json
+```
+
+### `mhrv-rs test`
+
+Sends one request end-to-end through the Apps Script relay and reports success or failure along with measured latency. Use this first whenever something breaks — it isolates "relay is up" from "client config is wrong".
+
+```bash
+./mhrv-rs test
+./mhrv-rs test -c /path/to/config.json
+```
+
+### `mhrv-rs scan-ips`
+
+Parallel TLS probe of Google frontend IPs sorted by latency. Returns a ranked list so you can pick the fastest one for your network and paste it into `google_ip` in config.
+
+```bash
+./mhrv-rs scan-ips
+```
+
+### `mhrv-rs scan-sni`
+
+Discovers working SNI names using IPs from `scan-ips`. Pulls Google's IP ranges, performs PTR lookups via `dns.google` to discover Google-related hostnames, then TLS-probes each discovered SNI against the configured `google_ip` to see which names bypass DPI on your network.
+
+```bash
+./mhrv-rs scan-sni
+```
+
+### `mhrv-rs test-sni`
+
+Probes each SNI name in the rotation pool against the configured `google_ip`. Useful for verifying which front-domain names actually pass through your ISP's DPI before saving changes to `sni_hosts`.
+
+```bash
+./mhrv-rs test-sni
+```
+
+## Global options
+
+| Flag | Description |
+|---|---|
+| `-c, --config PATH` | Path to `config.json`. Defaults to the OS user-data dir (`~/.config/mhrv-rs/config.json` on Linux, `~/Library/Application Support/mhrv-rs/config.json` on macOS, `%APPDATA%\mhrv-rs\config.json` on Windows), with a fallback to `./config.json` in the current directory. |
+| `--install-cert` | Generate the MITM CA keypair if it does not already exist, install it into the OS trust store, and exit. Requires elevated privileges (`sudo` on Linux/macOS, Administrator on Windows). |
+| `--no-cert-check` | Skip the automatic "install CA if not trusted" check that normally runs on startup. Use when you have already installed the cert and want to suppress the check. |
+| `-h, --help` | Show the help message and exit. |
+| `-V, --version` | Show the version string and exit. |
+
+## Environment variables
+
+| Variable | Description |
+|---|---|
+| `RUST_LOG` | Override the log level at runtime. Accepts `error`, `warn`, `info`, `debug`, or `trace`. Takes precedence over `log_level` in `config.json`. Example: `RUST_LOG=debug ./mhrv-rs`. |
+| `MHRV_RENDERER` | Set to `wgpu` to use the wgpu renderer (DX12/Vulkan) instead of the default OpenGL glow renderer for the desktop UI. Helpful on older hardware, RDP sessions, or VMs where OpenGL 2.0 is unavailable. |
+
+## Examples
+
+```bash
+# Start proxy with default config
+./mhrv-rs
+
+# Start with explicit config path
+./mhrv-rs -c ~/.config/mhrv-rs/config.json
+
+# Test relay connectivity
+./mhrv-rs test
+
+# Find fastest Google IP
+./mhrv-rs scan-ips
+
+# Check which SNI names work on your network
+./mhrv-rs test-sni
+
+# Install CA (run as root/admin on first setup)
+sudo ./mhrv-rs --install-cert
+
+# Debug mode
+RUST_LOG=debug ./mhrv-rs
+```

@@ -1,0 +1,78 @@
+---
+title: "Run mhrv-rs on Windows: setup and configuration"
+description: "Install and configure mhrv-rs on Windows x86_64: download the zip, run run.bat to install the CA, configure via UI, and set system proxy."
+---
+
+mhrv-rs supports Windows x86_64 with both a CLI and a desktop UI (egui). No additional runtime is required — download the zip and run.
+
+<Steps>
+  <Step title="Download and extract">
+    Go to the [releases page](https://github.com/therealaleph/MasterHttpRelayVPN-RUST/releases) and download `mhrv-rs-windows-amd64.zip`. Extract it to any folder.
+  </Step>
+
+  <Step title="First run: install the CA and open the UI">
+    Double-click `run.bat`. Windows will show a UAC prompt — click **Yes** to allow the MITM CA to be installed into the system trust store. Once the CA is installed, `mhrv-rs-ui` opens automatically.
+  </Step>
+
+  <Step title="Configure">
+    In the UI, fill in the following fields:
+
+    | Field | Value |
+    |---|---|
+    | **Apps Script ID** | Your Deployment ID from Apps Script (`Deploy → New deployment → Web app`) |
+    | **Auth key** | The secret you set as `AUTH_KEY` in `Code.gs` |
+    | **Google IP** | `216.239.38.120` (default) |
+    | **Front domain** | `www.google.com` (leave as-is) |
+    | **HTTP port / SOCKS5 port** | `8085` / `8086` (defaults) |
+
+    Click **Save**, then **Start**.
+  </Step>
+
+  <Step title="Set system proxy">
+    **Option A — Windows system proxy:**
+    Go to **Settings → Network & Internet → Proxy → Manual proxy setup**. Enter address `127.0.0.1` and port `8085`, then save.
+
+    **Option B — Browser extension:**
+    Install [Proxy SwitchyOmega](https://chromewebstore.google.com/detail/proxy-switchyomega/padekgcemlokbadohgkifijomclgjgif) in Chrome or Edge and point it at `127.0.0.1:8085`.
+  </Step>
+
+  <Step title="Test">
+    Click the **Test** button in the UI to send a request end-to-end through the relay and confirm it succeeds. Alternatively, run from a terminal:
+
+    ```cmd
+    mhrv-rs.exe test
+    ```
+  </Step>
+</Steps>
+
+## Subsequent runs
+
+After the first run the CA stays trusted in Windows. You can open `mhrv-rs-ui.exe` directly — no need to run `run.bat` again.
+
+## Manual CA install
+
+If you prefer not to use `run.bat`, open **Command Prompt as Administrator** and run:
+
+```cmd
+mhrv-rs.exe --install-cert
+```
+
+## Removing the CA
+
+Open **certmgr.msc** → expand **Trusted Root Certification Authorities → Certificates** → find the entry named `mhrv-rs` → right-click → **Delete**.
+
+## Config file location
+
+```
+%APPDATA%\mhrv-rs\config.json
+```
+
+The UI's **Save** button writes this file. You can also hand-edit it.
+
+<Note>
+  Windows Defender and some third-party antivirus products may flag `mhrv-rs.exe` or `mhrv-rs-ui.exe` as suspicious because the binaries are unsigned. This is a false positive. If Windows blocks the executable, go to **Windows Security → Virus & threat protection → Protection history**, find the quarantined item, and choose **Allow**. You may also need to add an exclusion for the folder you extracted to.
+</Note>
+
+<Tip>
+  Run `mhrv-rs.exe scan-ips` from a terminal to rank Google frontend IPs by latency from your network. The fastest result can be pasted into the **Google IP** field to reduce relay latency.
+</Tip>

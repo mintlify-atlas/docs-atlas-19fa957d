@@ -1,0 +1,75 @@
+---
+title: "Use multiple Apps Script deployments"
+description: "Configure multiple Apps Script Deployment IDs for round-robin rotation and higher daily quota — up to 20,000 requests per deployment per day."
+---
+
+Each Google Apps Script deployment has a daily quota of 20,000 `UrlFetchApp` calls for consumer accounts, or 100,000 for Google Workspace accounts. For heavy browsing or video streaming this ceiling can be reached in a session. You can deploy multiple instances under separate Google accounts and configure mhrv-rs to rotate across them, multiplying your effective daily quota by the number of deployments.
+
+## Deploy multiple scripts
+
+Each additional deployment is a separate `Code.gs` instance deployed in a separate Google account. Deployments under the **same** Google account share that account's daily quota — you need different accounts to get independent quotas. Follow the [Apps Script setup guide](/setup/apps-script) for each account; the process is identical each time.
+
+Keep each Deployment ID handy — you'll paste them all into the mhrv-rs config.
+
+## Configure round-robin rotation
+
+Specify multiple Deployment IDs using either `script_id` (accepts a string or a JSON array) or the equivalent `script_ids` key:
+
+```json config.json
+{
+  "script_id": ["AKfycabc123", "AKfycdef456", "AKfycghi789"]
+}
+```
+
+Or using `script_ids`:
+
+```json config.json
+{
+  "script_ids": ["AKfycabc123", "AKfycdef456", "AKfycghi789"]
+}
+```
+
+Both keys are equivalent — mhrv-rs checks `script_ids` first and falls back to `script_id`. In the desktop UI you can paste IDs as a comma-separated string into the **Apps Script ID(s)** field.
+
+mhrv-rs round-robins across all configured IDs. When a script returns a 429 (quota exceeded) or other relay error, it is automatically blacklisted for a 10-minute cooldown and traffic shifts to the remaining available IDs.
+
+## Parallel relay dispatch (`parallel_relay`)
+
+For lower latency you can fan out each request to multiple scripts simultaneously and return the first successful response:
+
+```json config.json
+{
+  "parallel_relay": 2
+}
+```
+
+With `parallel_relay: 2` and three script IDs configured, each non-cached relay request is sent to two scripts concurrently. Whichever responds first wins; the other in-flight request is cancelled. This kills long-tail latency from a single slow or cold-started Apps Script instance, at the cost of consuming 2× your daily quota per request.
+
+The value is automatically clamped to the number of currently available (non-blacklisted) script IDs. Setting `parallel_relay` to `0` or `1` disables fan-out and falls back to plain round-robin.
+
+## Monitoring script health
+
+Live stats are shown in the desktop UI and logged at `info` level to the console every 60 seconds:
+
+- Total relay calls made
+- Response cache hit rate
+- Total bytes relayed
+- Count of active vs. blacklisted script IDs
+
+Use these numbers to spot quota exhaustion early — if active script count drops while blacklisted count rises, you're hitting quota limits and should add more deployments or reduce `parallel_relay`.
+
+## Auto-blacklist behavior
+
+When a script returns HTTP 429 (quota exceeded) or any other relay-level error, mhrv-rs marks it as blacklisted for 10 minutes. During the cooldown period all requests are routed to the remaining non-blacklisted IDs. After 10 minutes the script becomes eligible again and re-enters the rotation automatically. No manual intervention is required.
+
+<Tip>
+  Google Workspace accounts (paid plans) have a `UrlFetchApp` quota of 100,000 calls per day — five times the consumer limit. If you have a Workspace account available, deploying one script there is equivalent to five consumer deployments in terms of raw quota.
+</Tip>
+
+<Note>
+  The `google_only` bootstrap mode does not use any Apps Script deployment at all — it routes traffic exclusively through the SNI-rewrite tunnel to Google's edge. No `script_id` or `auth_key` is required in that mode, and quota does not apply.
+</Note>
+
+<Info>
+  Google publishes official quota limits for Apps Script services at [developers.google.com/apps-script/guides/services/quotas](https://developers.google.com/apps-script/guides/services/quotas).
+</Info>
